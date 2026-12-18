@@ -6,11 +6,13 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ammonia.workspace = true
 apalis.workspace = true
 apalis-sql.workspace = true
 argon2.workspace = true
 axum.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 daylog-db = { path = "../daylog-db" }
 daylog-integrations = { path = "../daylog-integrations" }
 hex.workspace = true
