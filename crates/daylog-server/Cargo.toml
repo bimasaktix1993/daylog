@@ -1,0 +1,29 @@
+[package]
+name = "daylog-server"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+argon2.workspace = true
+chrono.workspace = true
+daylog-db = { path = "../daylog-db" }
+daylog-integrations = { path = "../daylog-integrations" }
+hex.workspace = true
+rand.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+totp-rs.workspace = true
+tower-sessions.workspace = true
+tower-sessions-sqlx-store.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower.workspace = true
+wiremock.workspace = true
