@@ -11,11 +11,15 @@ apalis.workspace = true
 apalis-sql.workspace = true
 argon2.workspace = true
 axum.workspace = true
+bytes.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+daylog-core = { path = "../daylog-core" }
 daylog-db = { path = "../daylog-db" }
 daylog-integrations = { path = "../daylog-integrations" }
 hex.workspace = true
+hmac.workspace = true
+object_store.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
