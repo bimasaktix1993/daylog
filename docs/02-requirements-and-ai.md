@@ -1,4 +1,4 @@
-# Product Requirements Document (PRD) — Diary (Bagian 10–16)
+# Product Requirements Document (PRD) — Daylog (Bagian 10–16)
 
 ## 10. User Roles & Permission Matrix
 
@@ -43,28 +43,28 @@ Hanya digunakan **4 role inti** agar pengelolaan hak akses tetap sederhana; kebu
 |---|---|---|
 | `BR-001` | Setiap pegawai hanya dapat memiliki maksimal **1 diary entry per tanggal kerja** `(user_id, entry_date)`. | `Confirmed Requirement` |
 | `BR-002` | Siklus hidup diary terdiri dari 3 status: `Draft`, `Published`, dan `Locked`. Status `Draft` bersifat privat hanya bagi pemiliknya. | `Recommendation` |
-| `BR-003` | Diary otomatis berstatus `Locked` setelah melewati batas waktu perubahan (default **H+1 pukul 23:59** zona waktu organisasi). Pembukaan kunci oleh Admin wajib disertai alasan dan dicatat di audit log. | `Confirmed Requirement` |
+| `BR-003` | Daylog otomatis berstatus `Locked` setelah melewati batas waktu perubahan (default **H+1 pukul 23:59** zona waktu organisasi). Pembukaan kunci oleh Admin wajib disertai alasan dan dicatat di audit log. | `Confirmed Requirement` |
 | `BR-004` | Pengisian *backdate* di luar jendela toleransi default (H-1) memerlukan kebijakan organisasi yang diaktifkan atau penandaan sebagai *late submission*. | `Open Decision` |
 | `BR-005` | Pegawai dengan status **Cuti**, **Hari Libur**, atau **Tidak Dijadwalkan Bekerja** dikecualikan dari pembagi (*denominator*) tingkat kepatuhan dan tidak menerima pengingat pengisian diary. | `Confirmed Requirement` |
 | `BR-006` | Aktivitas dari *Data Integration API* disimpan terpisah sebagai *Activity Items*. Keberadaan aktivitas otomatis saja **tidak** mengubah status kepatuhan diary menjadi selesai. | `Confirmed Requirement` |
 | `BR-007` | Pegawai dapat menyembunyikan *Activity Item* tertentu dari tampilan diary, namun item tersebut **tetap terlihat oleh atasan yang berwenang** dengan penanda visual *"Disembunyikan oleh pegawai"*. | `Confirmed Requirement` |
 | `BR-008` | Aktivitas sistem yang tidak memiliki pemilik individual (misal laporan harian engineer per cabang) disimpan sebagai **Team/Branch Activity**, ditampilkan terpisah pada Comparator Screen, dan tidak menggunakan akun pegawai semu serta tidak masuk hitungan kepatuhan individu. | `Confirmed Requirement` |
 | `BR-009` | Perubahan struktur pelaporan memberi **atasan baru akses baca terhadap riwayat diary historis bawahannya** dan mencabut akses atasan lama secara langsung. | `Confirmed Requirement` |
-| `BR-010` | Pada Mode 1, **Nusawork** adalah *source of truth* data pegawai, struktur, cuti, dan presensi; autentikasi murni ditangani melalui **Google Sign-In (SSO)** atau **lokal NIK + password** yang dikelola Diary. | `Confirmed Requirement` |
+| `BR-010` | Pada Mode 1, **Nusawork** adalah *source of truth* data pegawai, struktur, cuti, dan presensi; autentikasi murni ditangani melalui **Google Sign-In (SSO)** atau **lokal NIK + password** yang dikelola Daylog. | `Confirmed Requirement` |
 | `BR-011` | Seluruh keluaran AI wajib diberi label eksplisit sebagai hasil AI, memisahkan fakta sumber dari interpretasi, tidak boleh mengubah/mempublikasikan diary tanpa konfirmasi pengguna, dan dilarang menjadi dasar tunggal evaluasi kinerja atau tindakan disipliner. | `Confirmed Requirement` |
 | `BR-012` | Pengacakan urutan anggota pada Comparator Screen menggunakan algoritma **Fisher–Yates** berbasis `seed` pada URL agar konsisten dalam satu sesi dan berubah saat sesi baru dibuka. | `Confirmed Requirement` |
 
 ## 12. User Journey & User Flow
 
 ### Ringkasan 14 Alur Pengguna Utama
-1. **Login Pertama:** Pengguna membuka Diary → memilih **Masuk dengan Google** (validasi email Workspace & pencocokan pegawai aktif) atau **Masuk dengan NIK & Password** (untuk login pertama via NIK, pengguna menetapkan password melalui tautan aktivasi/undangan aman) → diarahkan ke onboarding.
-2. **Onboarding Pegawai:** Menampilkan profil tersinkronisasi dari Nusawork (nama, cabang, departemen, tim, atasan), pilihan template default departemen, pengaturan zona waktu/notifikasi, lalu masuk ke halaman *Today's Diary*.
-3. **Mengisi Diary Harian:** Pengguna membuka editor hari ini → melihat template departemen & panel samping *Activity Items* (serta panel konteks 1 minggu ke depan untuk Sales) → menulis/menarik aktivitas → *autosave* berjalan otomatis → klik **Publikasikan**.
+1. **Login Pertama:** Pengguna membuka Daylog → memilih **Masuk dengan Google** (validasi email Workspace & pencocokan pegawai aktif) atau **Masuk dengan NIK & Password** (untuk login pertama via NIK, pengguna menetapkan password melalui tautan aktivasi/undangan aman) → diarahkan ke onboarding.
+2. **Onboarding Pegawai:** Menampilkan profil tersinkronisasi dari Nusawork (nama, cabang, departemen, tim, atasan), pilihan template default departemen, pengaturan zona waktu/notifikasi, lalu masuk ke halaman *Today's Daylog*.
+3. **Mengisi Daylog Harian:** Pengguna membuka editor hari ini → melihat template departemen & panel samping *Activity Items* (serta panel konteks 1 minggu ke depan untuk Sales) → menulis/menarik aktivitas → *autosave* berjalan otomatis → klik **Publikasikan**.
 4. **Memulihkan Draft:** Saat koneksi terputus atau sesi habis, perubahan tersimpan di *local storage* dengan banner status offline/sesi habis → setelah koneksi pulih atau login ulang, sistem mendeteksi draft lokal lebih baru daripada server dan menampilkan tombol **Pulihkan Draft** atau **Bandingkan**.
-5. **Mengisi Diary Melalui Suara (Phase 2):** Klik ikon mikrofon → izin mikrofon dicek (jika ditolak, tampil panduan + fallback ketik manual) → rekam suara → unggah & transkripsi STT → tampil preview teks untuk disunting atau dirapikan AI → masukkan ke editor.
+5. **Mengisi Daylog Melalui Suara (Phase 2):** Klik ikon mikrofon → izin mikrofon dicek (jika ditolak, tampil panduan + fallback ketik manual) → rekam suara → unggah & transkripsi STT → tampil preview teks untuk disunting atau dirapikan AI → masukkan ke editor.
 6. **Menggunakan AI Writing Assistant:** Pengguna klik **Rapikan dengan AI** atau **Buat Draft dari Aktivitas** → sistem kirim konteks terfilter ke AI → tampil preview berlabel *"Dihasilkan AI"* berdampingan dengan teks asli → pengguna pilih **Terapkan**, **Sunting**, atau **Tolak**.
 7. **Melihat Aktivitas dari Integrasi:** Panel *Activity Items* menampilkan aktivitas harian (tiket, commit, prospek, work order) dengan tautan ke sistem sumber; pengguna bisa menarik ke diary, memberi catatan konteks, atau menyembunyikan item (dengan catatan tetap terlihat atasan).
-8. **Melihat Diary Tim:** Pengguna/Manager membuka menu **Tim** → memilih tim/departemen/cabang → melihat daftar atau tampilan mingguan per pegawai → klik entri untuk membaca detail, komentar, atau reaksi.
+8. **Melihat Daylog Tim:** Pengguna/Manager membuka menu **Tim** → memilih tim/departemen/cabang → melihat daftar atau tampilan mingguan per pegawai → klik entri untuk membaca detail, komentar, atau reaksi.
 9. **Briefing Menggunakan Comparator Screen:** Lead tim membuka **Comparator Screen** → pilih tim (default tanggal: hari kerja sebelumnya & hari ini; urutan acak Fisher–Yates ber-seed di URL) → aktifkan **Mode Presentasi** → bagikan URL (opsional; penerima difilter RBAC) → tinjau baris pegawai & baris *Team/Branch Activity* → ekspor PDF/Excel bila perlu.
 10. **Melihat Ringkasan Tim dari AI:** Dari halaman Tim atau Comparator Screen, Manager klik **Ringkas Briefing AI** → sistem memverifikasi hak akses lalu merangkum progres, rencana, dan blocker dengan sitasi ke diary sumber.
 11. **Menghubungkan Asisten AI Eksternal via MCP (Phase 3):** Pengguna membuka Pengaturan Pribadi → **Koneksi MCP** → memulai alur OAuth dari klien AI (misal Claude) → memilih scope izin (*read/write*) → menyetujui otorisasi → token tercatat dan dapat dicabut kapan saja.
@@ -74,10 +74,10 @@ Hanya digunakan **4 role inti** agar pengelolaan hak akses tetap sederhana; kebu
 
 ### Diagram Alur Kunci
 
-#### Alur Pengisian Diary, Autosave, Draft Recovery, & AI Writing Assistant
+#### Alur Pengisian Daylog, Autosave, Draft Recovery, & AI Writing Assistant
 ```mermaid
 flowchart TD
-    A["Buka Halaman Diary Hari Ini"] --> B{"Ada Draft Lokal Lebih Baru?"}
+    A["Buka Halaman Daylog Hari Ini"] --> B{"Ada Draft Lokal Lebih Baru?"}
     B -- "Ya" --> C["Tampilkan Banner Pemulihan Draft"]
     C --> D["Pulihkan ke Editor"]
     B -- "Tidak" --> E["Muat Entri Server & Panel Activity Items"]
@@ -140,12 +140,12 @@ flowchart TD
 
 | Requirement ID | Module | Requirement | Business Value | Actor | Priority | Release | Business Rules | Acceptance Criteria | Dependencies | Requirement Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `FR-DIARY-001` | Diary Entry | CRUD diary entry harian (1 entri per pegawai per hari) dengan editor rich text tersanitasi, mode bebas/terstruktur, lampiran, tag, dan tautan eksternal | Standarisasi dokumentasi kerja harian | Member, Manager | P0 | MVP | `BR-001`, `BR-002` | Entri tersimpan unik per `(user_id, entry_date)`; HTML berbahaya dibersihkan | Auth, Org | `Confirmed` |
-| `FR-DIARY-002` | Diary Entry | Template diary yang dapat dikonfigurasi per departemen | Mempercepat pengisian sesuai karakter unit | Admin, Member | P1 | MVP | `BR-001` | Template departemen otomatis ditawarkan pada entri baru | Admin Settings | `Confirmed` |
-| `FR-DIARY-003` | Diary Entry | Autosave berkala, penyimpanan lokal offline, draft recovery, dan optimistic concurrency control | Mencegah kehilangan data dan penimpaan antar-perangkat | Member, Manager | P0 | MVP | `BR-002` | Lihat US-01; 0 kehilangan draft saat sesi habis/offline | Browser Storage | `Confirmed` |
-| `FR-DIARY-004` | Diary Entry | Riwayat versi setiap publikasi/suntingan, penguncian otomatis H+1, dan fitur unlock oleh Admin dengan alasan | Auditabilitas dan integritas catatan historis | Member, Admin | P0 | MVP | `BR-002`, `BR-003` | Setiap edit pasca-publish membuat snapshot versi; entri terkunci pasca H+1 | Audit Log | `Confirmed` |
-| `FR-DIARY-005` | Diary Entry | Komentar, reaksi emoji, dan `@mention` pada diary yang berhak diakses | Kolaborasi asinkron langsung pada konteks pekerjaan | Member, Manager | P1 | MVP | RBAC Scope | Mention memicu notifikasi hanya bagi pengguna yang berhak membaca entri | Notification, RBAC | `Confirmed` |
-| `FR-DIARY-006` | Diary Entry | Panel konteks eksternal *read-only* di samping editor (prospek baru, log aktivitas, rencana 1 minggu ke depan untuk Sales) | Paritas operasional tim Sales tanpa mencampur teks manual | Member (Sales) | P1 | MVP | `BR-006` | Panel memuat data eksternal 7 hari ke depan; tidak mengubah isi diary otomatis | Data Integration API | `Confirmed` |
+| `FR-DIARY-001` | Daylog Entry | CRUD diary entry harian (1 entri per pegawai per hari) dengan editor rich text tersanitasi, mode bebas/terstruktur, lampiran, tag, dan tautan eksternal | Standarisasi dokumentasi kerja harian | Member, Manager | P0 | MVP | `BR-001`, `BR-002` | Entri tersimpan unik per `(user_id, entry_date)`; HTML berbahaya dibersihkan | Auth, Org | `Confirmed` |
+| `FR-DIARY-002` | Daylog Entry | Template diary yang dapat dikonfigurasi per departemen | Mempercepat pengisian sesuai karakter unit | Admin, Member | P1 | MVP | `BR-001` | Template departemen otomatis ditawarkan pada entri baru | Admin Settings | `Confirmed` |
+| `FR-DIARY-003` | Daylog Entry | Autosave berkala, penyimpanan lokal offline, draft recovery, dan optimistic concurrency control | Mencegah kehilangan data dan penimpaan antar-perangkat | Member, Manager | P0 | MVP | `BR-002` | Lihat US-01; 0 kehilangan draft saat sesi habis/offline | Browser Storage | `Confirmed` |
+| `FR-DIARY-004` | Daylog Entry | Riwayat versi setiap publikasi/suntingan, penguncian otomatis H+1, dan fitur unlock oleh Admin dengan alasan | Auditabilitas dan integritas catatan historis | Member, Admin | P0 | MVP | `BR-002`, `BR-003` | Setiap edit pasca-publish membuat snapshot versi; entri terkunci pasca H+1 | Audit Log | `Confirmed` |
+| `FR-DIARY-005` | Daylog Entry | Komentar, reaksi emoji, dan `@mention` pada diary yang berhak diakses | Kolaborasi asinkron langsung pada konteks pekerjaan | Member, Manager | P1 | MVP | RBAC Scope | Mention memicu notifikasi hanya bagi pengguna yang berhak membaca entri | Notification, RBAC | `Confirmed` |
+| `FR-DIARY-006` | Daylog Entry | Panel konteks eksternal *read-only* di samping editor (prospek baru, log aktivitas, rencana 1 minggu ke depan untuk Sales) | Paritas operasional tim Sales tanpa mencampur teks manual | Member (Sales) | P1 | MVP | `BR-006` | Panel memuat data eksternal 7 hari ke depan; tidak mengubah isi diary otomatis | Data Integration API | `Confirmed` |
 | `FR-ORG-001` | Team & Org | Sinkronisasi pegawai, cabang, departemen, jabatan, hierarki atasan, cuti, dan presensi dari Nusawork | Sumber kebenaran struktur organisasi yang akurat | System, Admin | P0 | MVP | `BR-010` | Sinkronisasi terjadwal & manual mencatat log hasil dan menonaktifkan pegawai keluar | Nusawork API | `External Dependency` |
 | `FR-ORG-002` | Team & Org | Pengelolaan tim kerja lintas fungsi (multi-tim), perpindahan unit, dan delegasi atasan sementara | Memisahkan grup briefing dari struktur formal | Admin, Manager | P0 | MVP | `BR-009` | 1 pegawai bisa di >1 tim; pergantian atasan langsung mengalihkan akses historis | RBAC | `Confirmed` |
 | `FR-COMP-001` | Comparator | Matriks tanggal × anggota tim (default hari kerja lalu & hari ini, maks 8 kolom layar), 8 status sel visual/logis, dan baris terpisah Team/Branch Activity | Fitur utama briefing harian yang objektif | Manager, Member, Viewer | P0 | MVP | `BR-005`, `BR-008` | Lihat US-02; 8 kondisi status tampil akurat | Org, HRIS Leave | `Confirmed` |
@@ -207,7 +207,7 @@ Sistem memisahkan secara jelas **6 jenis log** agar tidak bercampur dan mudah di
 
 | Jenis Log | Isi Utama yang Dicatat | Hak Akses | Rekomendasi Retensi |
 |---|---|---|---|
-| Riwayat Versi Diary | Snapshot konten, editor, timestamp, nomor versi | Pemilik + pihak berhak baca entri | Mengikuti retensi diary (default 3–5 tahun) |
+| Riwayat Versi Daylog | Snapshot konten, editor, timestamp, nomor versi | Pemilik + pihak berhak baca entri | Mengikuti retensi diary (default 3–5 tahun) |
 | User Activity Log | Aksi buka Comparator, ekspor PDF/Excel, perubahan preferensi | Admin & Auditor | 1 tahun |
 | Security Audit Log | Login berhasil/gagal, perubahan role/scope, unlock H+1, pencabutan sesi, perubahan pengaturan keamanan | Admin & Security Auditor (append-only / immutable) | Minimal 2–3 tahun |
 | Integration Log | Request/response metadata, status sukses/gagal, error validasi, aksi replay | Admin Integrasi | 90 hari (ringkasan 1 tahun) |
@@ -234,7 +234,7 @@ Sistem memisahkan secara jelas **6 jenis log** agar tidak bercampur dan mudah di
 - **Vendor-Agnostic (AI Gateway):** Seluruh panggilan model melalui lapisan abstraksi internal agar organisasi dapat mengganti atau mengombinasikan penyedia AI (cloud API maupun *self-hosted LLM*) tanpa mengubah logika bisnis aplikasi.
 - **Privasi & Penyimpanan Pihak Ketiga:** Wajib menggunakan paket API enterprise/komersial dengan kebijakan **zero data training** dan retensi minimal/nol oleh penyedia AI. Data yang dikirim hanya seminimal mungkin (*data minimization*), dilengkapi *pre-processing* masking untuk pola sensitif (misal nomor kartu, token, password yang tidak sengaja tertempel).
 - **Pre-Retrieval Authorization:** Pemeriksaan RBAC dan *data scope* wajib dilakukan di sisi server **sebelum** dokumen diary atau *Activity Items* dimasukkan ke dalam *prompt/context* model AI.
-- **Pengendalian Halusinasi & Keterlacakan:** Hasil ringkasan, perbandingan, dan Q&A wajib menyertakan sitasi ke entri diary atau *Activity Item* sumber serta membedakan secara visual antara **Fakta dari Diary** dan **Interpretasi/Sorotan AI**.
+- **Pengendalian Halusinasi & Keterlacakan:** Hasil ringkasan, perbandingan, dan Q&A wajib menyertakan sitasi ke entri diary atau *Activity Item* sumber serta membedakan secara visual antara **Fakta dari Daylog** dan **Interpretasi/Sorotan AI**.
 - **Perlindungan Prompt Injection:** Teks diary dan data eksternal integrasi dibungkus dengan delimiter terisolasi sebagai *untrusted data* pada *system prompt*, dan output AI yang mengandung aksi tulis tidak pernah dieksekusi otomatis tanpa konfirmasi eksplisit pengguna.
 - **Human-in-the-Loop & Pelabelan:** Setiap keluaran AI wajib memiliki badge jelas **"Dihasilkan AI"**. Pengguna selalu dapat meninjau, menyunting, atau menolak hasil AI; AI tidak pernah mengubah atau mempublikasikan diary secara diam-diam.
 - **Pengendalian Biaya:** Pembatasan kuota harian/bulanan per pengguna dan per organisasi, caching hasil ringkasan tim (invalidasi bila ada diary baru/berubah), serta pemantauan pemakaian token oleh Admin.

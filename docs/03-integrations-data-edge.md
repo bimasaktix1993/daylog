@@ -1,4 +1,4 @@
-# Product Requirements Document (PRD) — Diary (Bagian 17–24)
+# Product Requirements Document (PRD) — Daylog (Bagian 17–24)
 
 ## 17. MCP Integration
 
@@ -118,9 +118,9 @@ Dokumentasi lengkap disediakan otomatis dalam format **OpenAPI 3.1**. Endpoint i
 Sistem memisahkan secara tegas antara **Source of Truth Kepegawaian**, **User Provisioning**, **Organization Synchronization**, **Authentication**, **Identity Linking**, **Authorization**, dan **Account Lifecycle Management**. `[Confirmed Requirement]`
 
 ### 20.1. Mode 1 — Nusawork HRIS Integration (MVP)
-- **Peran Nusawork:** Murni sebagai *source of truth* data pegawai, cabang, departemen, jabatan, hierarki atasan, jadwal cuti, dan presensi. **Nusawork tidak digunakan untuk autentikasi login**, tidak ada verifikasi password grant ke Nusawork, dan tidak ada penyimpanan ulang password Nusawork di Diary. Seluruh komunikasi API wajib menggunakan TLS dengan verifikasi sertifikat penuh. `[Confirmed Requirement]`
+- **Peran Nusawork:** Murni sebagai *source of truth* data pegawai, cabang, departemen, jabatan, hierarki atasan, jadwal cuti, dan presensi. **Nusawork tidak digunakan untuk autentikasi login**, tidak ada verifikasi password grant ke Nusawork, dan tidak ada penyimpanan ulang password Nusawork di Daylog. Seluruh komunikasi API wajib menggunakan TLS dengan verifikasi sertifikat penuh. `[Confirmed Requirement]`
 - **Integrasi & External Dependency:** Menggunakan token aplikasi OAuth2 `client_credentials` (`POST /auth/api/oauth/token`) untuk mengakses endpoint data (`/emp/api/v4.1/client/employee/all`, `/api/v2/requests/time-offs/schedule`, `/attendance/api/client/list-presence`, `/emp/api/v1.1/employee`). Kelengkapan payload, paginasi, batas rate, dan ketersediaan webhook dari Nusawork ditandai sebagai **`External Dependency`** yang wajib diverifikasi bersama tim Nusawork sebelum implementasi konektor.
-- **Sinkronisasi & Lifecycle:** Sinkronisasi terjadwal (rekomendasi tiap 4–6 jam untuk profil/struktur dan tiap 1–2 jam untuk cuti/presensi) plus pemicu manual oleh Admin. Pemetaan menggunakan identifier eksternal stabil (seperti `user_uuid` / `employee_id` Nusawork, bukan nama string departemen). Pegawai yang berstatus keluar/nonaktif otomatis dinonaktifkan di Diary dan seluruh sesi aktifnya dicabut. Bila Nusawork tidak dapat dijangkau, Diary tetap beroperasi menggunakan data sinkronisasi terakhir dan mengirim alert ke Admin. `[Confirmed Requirement]`
+- **Sinkronisasi & Lifecycle:** Sinkronisasi terjadwal (rekomendasi tiap 4–6 jam untuk profil/struktur dan tiap 1–2 jam untuk cuti/presensi) plus pemicu manual oleh Admin. Pemetaan menggunakan identifier eksternal stabil (seperti `user_uuid` / `employee_id` Nusawork, bukan nama string departemen). Pegawai yang berstatus keluar/nonaktif otomatis dinonaktifkan di Daylog dan seluruh sesi aktifnya dicabut. Bila Nusawork tidak dapat dijangkau, Daylog tetap beroperasi menggunakan data sinkronisasi terakhir dan mengirim alert ke Admin. `[Confirmed Requirement]`
 
 ### 20.2. Metode Autentikasi (Google Sign-In + Lokal NIK & Password) `[Confirmed Requirement]`
 Kedua metode berikut dapat diaktifkan/dikonfigurasi Admin (termasuk opsi mewajibkan Google-only bagi unit tertentu):
@@ -129,7 +129,7 @@ Kedua metode berikut dapat diaktifkan/dikonfigurasi Admin (termasuk opsi mewajib
    - Menyimpan identitas tertaut pada `user_identities` menggunakan Google `sub` (stabil meski email berubah).
    - **Anti-Account Takeover:** Penautan akun otomatis hanya diizinkan pada email perusahaan terverifikasi yang cocok dengan pegawai aktif dari Nusawork; perubahan/penautan ulang akun memerlukan re-autentikasi.
 2. **Lokal NIK + Password:**
-   - Dikelola penuh di Diary (hash Argon2id/bcrypt), tidak pernah dikirim ke Nusawork.
+   - Dikelola penuh di Daylog (hash Argon2id/bcrypt), tidak pernah dikirim ke Nusawork.
    - Login pertama pegawai baru menggunakan tautan aktivasi/reset password sekali pakai yang dikirim ke email terverifikasi (atau penetapan awal oleh Admin dengan paksa ganti password saat login pertama).
    - Mendukung reset password aman, MFA opsional (TOTP), dan kebijakan *lockout* sementara terhadap percobaan brute-force.
 3. **Aturan Lintas Metode:** Pegawai yang berstatus nonaktif di Nusawork **ditolak login** baik lewat Google SSO maupun lokal NIK+password. Sistem mencegah pengguna menghapus metode login terakhirnya agar tidak terkunci (*lockout*).
@@ -150,19 +150,19 @@ Model data berikut bersifat konseptual, *stack-agnostic*, dan dirancang untuk ar
 | Entitas | Tujuan & Atribut Kunci | Source of Truth & Unique Constraint | Lifecycle / Retensi |
 |---|---|---|---|
 | `users` | Identitas internal pegawai (`id`, `nik`, `email`, `full_name`, `job_title`, `status`, `timezone`, `primary_branch_id`, `primary_dept_id`) | HRIS Nusawork (Mode 1) / Lokal (Mode 3); unik: `nik`, `email` | `active` → `inactive` (tidak hard-delete agar histori utuh) |
-| `user_identities` | Pemetaan metode login & ID eksternal (`id`, `user_id`, `provider`, `provider_subject`, `password_hash`, `mfa_enabled`) | Diary; unik: `(provider, provider_subject)` | Dicabut/dinonaktifkan saat unlink atau user keluar |
+| `user_identities` | Pemetaan metode login & ID eksternal (`id`, `user_id`, `provider`, `provider_subject`, `password_hash`, `mfa_enabled`) | Daylog; unik: `(provider, provider_subject)` | Dicabut/dinonaktifkan saat unlink atau user keluar |
 | `organizational_units` | Cabang, departemen, divisi (`id`, `external_id`, `type`, `name`, `parent_unit_id`) | HRIS Nusawork / Lokal; unik: `(type, external_id)` | Aktif / arsip |
 | `reporting_relationships` | Hierarki atasan–bawahan & delegasi (`id`, `employee_id`, `manager_id`, `relationship_type`, `effective_from`, `effective_to`) | HRIS Nusawork + override/delegasi Admin | Historis disimpan untuk jejak transisi |
-| `teams` & `team_memberships` | Grup kerja/briefing lintas fungsi (`team_id`, `user_id`, `team_role`) | Diary; unik: `(team_id, user_id)` | Aktif / arsip |
-| `user_roles` | Penetapan role & cakupan akses (`id`, `user_id`, `role_code`, `scope_type`, `scope_target_id`) | Diary Admin; unik: `(user_id, role_code, scope_type, scope_target_id)` | Aktif / dicabut |
-| `diary_entries` | Catatan harian pegawai (`id`, `user_id`, `entry_date`, `content_html`, `content_json`, `status`, `version`, `published_at`, `locked_at`) | Diary; unik: `(user_id, entry_date)` | `draft` → `published` → `locked`; retensi 3–5 tahun |
-| `diary_entry_versions` | Snapshot versi & audit perubahan konten (`id`, `diary_entry_id`, `version_number`, `content_snapshot`, `edited_by`, `edit_reason`) | Diary; unik: `(diary_entry_id, version_number)` | Immutable (append-only) |
-| `diary_templates` | Template struktur catatan per departemen (`id`, `org_unit_id`, `name`, `schema_json`, `is_default`) | Diary Admin | Aktif / arsip |
+| `teams` & `team_memberships` | Grup kerja/briefing lintas fungsi (`team_id`, `user_id`, `team_role`) | Daylog; unik: `(team_id, user_id)` | Aktif / arsip |
+| `user_roles` | Penetapan role & cakupan akses (`id`, `user_id`, `role_code`, `scope_type`, `scope_target_id`) | Daylog Admin; unik: `(user_id, role_code, scope_type, scope_target_id)` | Aktif / dicabut |
+| `diary_entries` | Catatan harian pegawai (`id`, `user_id`, `entry_date`, `content_html`, `content_json`, `status`, `version`, `published_at`, `locked_at`) | Daylog; unik: `(user_id, entry_date)` | `draft` → `published` → `locked`; retensi 3–5 tahun |
+| `diary_entry_versions` | Snapshot versi & audit perubahan konten (`id`, `diary_entry_id`, `version_number`, `content_snapshot`, `edited_by`, `edit_reason`) | Daylog; unik: `(diary_entry_id, version_number)` | Immutable (append-only) |
+| `diary_templates` | Template struktur catatan per departemen (`id`, `org_unit_id`, `name`, `schema_json`, `is_default`) | Daylog Admin | Aktif / arsip |
 | `activity_items` | Aktivitas kerja dari sistem eksternal (`id`, `integration_source_id`, `external_id`, `user_id`, `team_id`, `branch_id`, `activity_type`, `title`, `activity_date`, `activity_timestamp`, `received_timestamp`, `is_hidden_by_user`, `user_note`, `source_url`, `metadata`) | Sistem Eksternal; unik: `(integration_source_id, external_id)` | Aktif / soft-deleted oleh sumber |
-| `integration_sources` & `integration_events` | Konfigurasi konektor, kredensial terenkripsi, log event masuk & antrean replay (`id`, `slug`, `auth_type`, `status`; `event_id`, `idempotency_key`, `payload_status`, `retry_count`) | Diary Admin; unik: `slug`, `(source_id, idempotency_key)` | Log mentah 90 hari, ringkasan 1 tahun |
-| `comments`, `reactions`, `attachments`, `tags` | Kolaborasi & pengayaan diary (`diary_entry_id`, `author_id`, `body`/`emoji`/`file_key`/`tag_name`) | Diary | Mengikuti retensi `diary_entries` |
+| `integration_sources` & `integration_events` | Konfigurasi konektor, kredensial terenkripsi, log event masuk & antrean replay (`id`, `slug`, `auth_type`, `status`; `event_id`, `idempotency_key`, `payload_status`, `retry_count`) | Daylog Admin; unik: `slug`, `(source_id, idempotency_key)` | Log mentah 90 hari, ringkasan 1 tahun |
+| `comments`, `reactions`, `attachments`, `tags` | Kolaborasi & pengayaan diary (`diary_entry_id`, `author_id`, `body`/`emoji`/`file_key`/`tag_name`) | Daylog | Mengikuti retensi `diary_entries` |
 | `work_calendars` & `leave_records` | Hari libur, jadwal kerja, dan cuti pegawai (`calendar_date`, `is_holiday`; `user_id`, `leave_date`, `leave_type`, `status`) | HRIS Nusawork + Admin; unik: `(user_id, leave_date, leave_type)` | Sinkronisasi berkala |
-| `ai_generations`, `mcp_authorizations`, `audit_logs`, `installation_settings` | Log penggunaan AI, otorisasi OAuth MCP, audit log keamanan/aktivitas, serta konfigurasi global instalasi | Diary | `audit_logs` immutable 2–3 tahun |
+| `ai_generations`, `mcp_authorizations`, `audit_logs`, `installation_settings` | Log penggunaan AI, otorisasi OAuth MCP, audit log keamanan/aktivitas, serta konfigurasi global instalasi | Daylog | `audit_logs` immutable 2–3 tahun |
 
 ### 21.2. Conceptual ERD (Mermaid)
 
@@ -191,7 +191,7 @@ erDiagram
 
 Struktur navigasi dirancang ringkas agar pengguna mencapai tugas harian (mengisi diary dan briefing) dalam maksimal 2 klik:
 - **Navigasi Utama (Semua Pengguna):**
-  1. **Diary Hari Ini (*Today*):** Editor diary, template, *autosave*, panel *Activity Items*, panel konteks eksternal Sales (jika relevan), AI Writing Assistant, Voice Input (Phase 2).
+  1. **Daylog Hari Ini (*Today*):** Editor diary, template, *autosave*, panel *Activity Items*, panel konteks eksternal Sales (jika relevan), AI Writing Assistant, Voice Input (Phase 2).
   2. **Riwayat Saya (*My History*):** Daftar harian/mingguan pribadi, pencarian pribadi, riwayat versi, dan status kepatuhan pribadi.
   3. **Tim & Comparator (*Team Briefing*):**
      - **Comparator Screen** (matriks tanggal × anggota, mode presentasi, baris *Team/Branch Activity*, AI Summary/Comparator, ekspor PDF/Excel).
@@ -202,7 +202,7 @@ Struktur navigasi dirancang ringkas agar pengguna mencapai tugas harian (mengisi
 - **Navigasi Administrator (Khusus Role Administrator):**
   1. **Profil & Kalender Kerja** (zona waktu, hari kerja, libur, aturan batas edit H+1).
   2. **Pengguna, Tim & Hak Akses** (hasil sinkronisasi Nusawork, role/scope, tim lintas fungsi, delegasi).
-  3. **Template Diary** (per departemen).
+  3. **Template Daylog** (per departemen).
   4. **Integrasi Eksternal** (sumber API/webhook, *identity mapping*, antrean review, log & replay).
   5. **AI, Voice & MCP Settings** (provider, kuota, kebijakan masking, izin MCP).
   6. **Identitas & Keamanan** (mode identitas, Google Workspace domain, kebijakan password/MFA, retensi data).
@@ -214,7 +214,7 @@ Struktur navigasi dirancang ringkas agar pengguna mencapai tugas harian (mengisi
 |---|---|---|---|---|
 | 1 | Koneksi internet putus saat menulis | Autosave berpindah ke *local storage* browser tanpa memblokir ketikan | Banner kuning: *"Koneksi terputus. Perubahan disimpan sementara di perangkat ini."* | Sinkronisasi otomatis saat koneksi pulih dengan cek versi |
 | 2 | Sesi login berakhir sebelum disimpan | Draft tetap aman di *local storage*; permintaan API mengembalikan `401` | Modal login ulang tanpa me-refresh/menghapus editor | Setelah re-login, draft lokal dipulihkan otomatis ke server |
-| 3 | Mengubah diary dari 2 perangkat bersamaan | Server menolak simpan versi lama (`409 Conflict`) | Dialog: *"Diary diperbarui dari perangkat lain. Bandingkan versi sebelum menyimpan."* | Pengguna memilih gabung/timpa; kedua versi tetap tercatat di riwayat versi |
+| 3 | Mengubah diary dari 2 perangkat bersamaan | Server menolak simpan versi lama (`409 Conflict`) | Dialog: *"Daylog diperbarui dari perangkat lain. Bandingkan versi sebelum menyimpan."* | Pengguna memilih gabung/timpa; kedua versi tetap tercatat di riwayat versi |
 | 4 | Pengguna & MCP mengubah diary bersamaan | Sama seperti #3 via *optimistic version check*; MCP menerima error `409` | Pengguna di web diberi notifikasi; asisten AI menerima pesan konflik versi | MCP wajib membaca ulang versi terbaru sebelum mencoba edit ulang; tercatat di MCP log |
 | 5 | Pegawai mengisi diary melewati tengah malam | Entri tetap terikat pada `entry_date` saat editor dibuka (bukan otomatis loncat tanggal) | Banner info: *"Hari telah berganti. Anda masih mengedit diary tanggal [kemarin]."* | Pegawai menyelesaikan entri kemarin lalu klik tombol ke diary hari ini |
 | 6 | Pegawai berada pada zona waktu berbeda | Tanggal kerja dan batas edit H+1 dihitung konsisten berdasarkan zona waktu profil/cabang | Timestamp tampilan menyesuaikan zona waktu lokal pengguna dengan label zona waktu | Semua penyimpanan internal dalam UTC + `entry_date` eksplisit |
@@ -243,5 +243,5 @@ Migrasi data dari sistem internal lama (IS) ditetapkan sebagai **fase terpisah (
 - **Sanitasi & Pembersihan Data:** Seluruh HTML lama dari editor WYSIWYG IS wajib melewati *sanitizer* ketat untuk membuang script/tag berbahaya dan memperbaiki encoding rusak. Data ganda pada `(user, date)` atau tanggal tidak valid diekstrak ke laporan pengecualian (*exception report*) untuk diverifikasi sebelum impor final.
 - **Validasi, Strategi Cutover, & Rollback:**
   - **Validasi:** Rekonsiliasi jumlah baris total, *checksum* sampel acak per cabang/tahun, dan verifikasi hak akses RBAC pada data arsip.
-  - **Cutover:** Untuk MVP, sistem IS lama dibekukan menjadi *read-only* bagi modul Diary/Scrum mulai tanggal *go-live* Diary baru; setelah migrasi Phase 3 selesai dan tervalidasi, akses modul lama di IS dapat dipensiunkan sepenuhnya.
-  - **Rollback:** Proses impor migrasi bersifat *batch-tagged* (`migration_batch_id`), sehingga bila ditemukan anomali pasca-impor, seluruh batch dapat ditarik kembali (*rollback*) tanpa memengaruhi data baru yang sudah dibuat pengguna di Diary.
+  - **Cutover:** Untuk MVP, sistem IS lama dibekukan menjadi *read-only* bagi modul Diary/Scrum mulai tanggal *go-live* Daylog baru; setelah migrasi Phase 3 selesai dan tervalidasi, akses modul lama di IS dapat dipensiunkan sepenuhnya.
+  - **Rollback:** Proses impor migrasi bersifat *batch-tagged* (`migration_batch_id`), sehingga bila ditemukan anomali pasca-impor, seluruh batch dapat ditarik kembali (*rollback*) tanpa memengaruhi data baru yang sudah dibuat pengguna di Daylog.

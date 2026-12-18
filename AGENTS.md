@@ -1,6 +1,6 @@
-# AGENTS.md — Engineering & TDD Guidelines for `wardix/diary`
+# AGENTS.md — Engineering & TDD Guidelines for `wardix/daylog`
 
-Dokumen ini adalah panduan kerja wajib bagi seluruh AI coding agent (Claude Code, Codex, Gemini CLI, Cursor, Aider, dll.) yang berkontribusi pada repositori **Diary**.
+Dokumen ini adalah panduan kerja wajib bagi seluruh AI coding agent (Claude Code, Codex, Gemini CLI, Cursor, Aider, dll.) yang berkontribusi pada repositori **Daylog**.
 
 ## 1. Source of Truth
 
@@ -14,10 +14,10 @@ Setiap perubahan kode harus dapat ditelusuri ke minimal satu **Requirement ID (`
 
 - **Deployment:** Single-tenant per instalasi (tanpa `tenant_id` di seluruh tabel).
 - **Backend (Rust Cargo Workspace):**
-  - `crates/diary-core/` — Domain models, business rules, RBAC engine, Fisher–Yates (`ChaCha8Rng`), sanitasi HTML (`ammonia`), error types.
-  - `crates/diary-db/` — Repositori `sqlx` + PostgreSQL migrations (`migrations/`).
-  - `crates/diary-integrations/` — Konektor Nusawork, AI Gateway (`AiProvider`), Data Integration API & webhook verifier.
-  - `crates/diary-server/` — Binary `axum` + background worker `apalis` (`apalis-sql` di PostgreSQL, tanpa Redis di MVP) + (Phase 3) MCP Server (`rmcp`).
+  - `crates/daylog-core/` — Domain models, business rules, RBAC engine, Fisher–Yates (`ChaCha8Rng`), sanitasi HTML (`ammonia`), error types.
+  - `crates/daylog-db/` — Repositori `sqlx` + PostgreSQL migrations (`migrations/`).
+  - `crates/daylog-integrations/` — Konektor Nusawork, AI Gateway (`AiProvider`), Data Integration API & webhook verifier.
+  - `crates/daylog-server/` — Binary `axum` + background worker `apalis` (`apalis-sql` di PostgreSQL, tanpa Redis di MVP) + (Phase 3) MCP Server (`rmcp`).
 - **Frontend (`web/`):** Vite + React + TypeScript + Tailwind CSS + TanStack Query + TipTap. **Di-build terpisah (`web/dist`)** — jangan pernah meng-embed frontend ke binary Rust (`rust-embed` dilarang).
 - **Kontrak API:** Ekspor OpenAPI 3.1 dari `utoipa` di backend dan generate tipe TypeScript di `web/` via `openapi-typescript`.
 
@@ -45,9 +45,9 @@ Seluruh perubahan fungsional dan perbaikan bug **wajib** mengikuti siklus TDD be
 
 | Lapisan | Jenis Test & Tooling | Fokus Wajib |
 |---|---|---|
-| `crates/diary-core` | Pure Unit Tests (`cargo test`) | Aturan `BR-001..012`, evaluasi RBAC + scope, rumus kepatuhan (`BR-005` mengecualikan cuti/libur/off & aktivitas integrasi), determinisme Fisher–Yates (`ChaCha8Rng`), sanitasi HTML (`ammonia`) |
-| `crates/diary-db` & `crates/diary-server` | Integration Tests dengan PostgreSQL nyata (`#[sqlx::test]`) | Uniqueness `(user_id, entry_date)`, *optimistic concurrency control* (`409 Conflict`), penguncian H+1, idempotency `(integration_source_id, external_id)`, verifikasi webhook HMAC, penegakan RBAC lintas cabang pada API/Search/Comparator/Export |
-| `crates/diary-integrations` | HTTP Mock Tests (`wiremock`) | Sinkronisasi Nusawork, Google OIDC (`hd` & `email_verified`), AI Gateway (*masking*, timeout, fallback `503` saat layanan eksternal *down*) |
+| `crates/daylog-core` | Pure Unit Tests (`cargo test`) | Aturan `BR-001..012`, evaluasi RBAC + scope, rumus kepatuhan (`BR-005` mengecualikan cuti/libur/off & aktivitas integrasi), determinisme Fisher–Yates (`ChaCha8Rng`), sanitasi HTML (`ammonia`) |
+| `crates/daylog-db` & `crates/daylog-server` | Integration Tests dengan PostgreSQL nyata (`#[sqlx::test]`) | Uniqueness `(user_id, entry_date)`, *optimistic concurrency control* (`409 Conflict`), penguncian H+1, idempotency `(integration_source_id, external_id)`, verifikasi webhook HMAC, penegakan RBAC lintas cabang pada API/Search/Comparator/Export |
+| `crates/daylog-integrations` | HTTP Mock Tests (`wiremock`) | Sinkronisasi Nusawork, Google OIDC (`hd` & `email_verified`), AI Gateway (*masking*, timeout, fallback `503` saat layanan eksternal *down*) |
 | `web/` | Component & Hook Tests (`Vitest` + React Testing Library + `MSW`) | Autosave, *offline/401 local draft recovery*, dialog konflik versi, rendering 8 status sel Comparator Screen, label *"Dihasilkan AI"* |
 | End-to-End | `Playwright` | Alur kritis: login, isi & recovery draft, briefing Comparator dengan URL seed + RBAC |
 

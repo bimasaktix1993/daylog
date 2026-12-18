@@ -2,11 +2,11 @@
 
 - **Status:** Accepted
 - **Tanggal:** 18 Desember 2026
-- **Konteks:** Implementasi produk **Diary** berdasarkan [PRD v1.0](../../PRD.md) (Single-tenant per instalasi)
+- **Konteks:** Implementasi produk **Daylog** berdasarkan [PRD v1.0](../../PRD.md) (Single-tenant per instalasi)
 
 ## 1. Context
 
-Diary dibangun sebagai aplikasi catatan kerja harian pegawai (*daily work report / asynchronous daily standup*) yang mandiri untuk menggantikan modul lama "Diary/Scrum" pada sistem internal (IS). Berdasarkan PRD v1.0, arsitektur teknis harus memenuhi kebutuhan utama berikut:
+Daylog dibangun sebagai aplikasi catatan kerja harian pegawai (*daily work report / asynchronous daily standup*) yang mandiri untuk menggantikan modul lama "Diary/Scrum" pada sistem internal (IS). Berdasarkan PRD v1.0, arsitektur teknis harus memenuhi kebutuhan utama berikut:
 
 - **Single-tenant per instalasi** dengan operasional sederhana di server Linux (`systemd` + reverse proxy).
 - **Keamanan & auditabilitas tinggi:** Google Sign-In (validasi `hd` & `email_verified`), lokal NIK + password (Argon2id), RBAC + *data scope* konsisten di seluruh permukaan, sanitasi HTML ketat, dan verifikasi webhook HMAC-SHA256.
@@ -47,26 +47,26 @@ Frontend dibangun sebagai **Single-Page Application (SPA)** menggunakan **Vite +
         v
 [Nginx / Caddy Reverse Proxy]
    ├── /            --> Static files (web/dist) + strict CSP & asset caching
-   ├── /api/*       --> Reverse proxy ke binary `diary-server` (systemd)
-   └── /mcp/*       --> Reverse proxy ke `diary-server` (Phase 3)
+   ├── /api/*       --> Reverse proxy ke binary `daylog-server` (systemd)
+   └── /mcp/*       --> Reverse proxy ke `daylog-server` (Phase 3)
                                 |
                                 v
                           [PostgreSQL]
                  (Data + Sessions + Apalis Queue + pgvector)
 ```
 
-### 2.4. Struktur Repositori (`wardix/diary`)
+### 2.4. Struktur Repositori (`wardix/daylog`)
 
 ```text
-diary/
+daylog/
 ├── docs/                        # PRD, ADR, dan dokumentasi teknis
 │   └── adr/
 │       └── 0001-tech-stack.md
 ├── crates/
-│   ├── diary-core/              # Domain models, business rules, RBAC engine, Fisher-Yates
-│   ├── diary-db/                # Repositori sqlx & migrasi PostgreSQL
-│   ├── diary-integrations/      # Konektor Nusawork, AI Gateway, Data Integration API
-│   └── diary-server/            # Binary axum + worker apalis + (Phase 3) rmcp
+│   ├── daylog-core/              # Domain models, business rules, RBAC engine, Fisher-Yates
+│   ├── daylog-db/                # Repositori sqlx & migrasi PostgreSQL
+│   ├── daylog-integrations/      # Konektor Nusawork, AI Gateway, Data Integration API
+│   └── daylog-server/            # Binary axum + worker apalis + (Phase 3) rmcp
 └── web/                         # Frontend SPA (Vite + React + TypeScript), build terpisah
 ```
 
@@ -74,7 +74,7 @@ diary/
 
 ### Keuntungan
 - **Infrastruktur MVP sangat ramping:** Produksi cukup menjalankan 1 binary Rust (`systemd`), 1 instance PostgreSQL, dan aset statis di Nginx/Caddy—tanpa Redis dan tanpa headless Chromium.
-- **Siklus build & rilis independen:** Pembaruan UI di `web/` dapat di-deploy tanpa kompilasi ulang Rust, dan ukuran binary `diary-server` tetap kecil.
+- **Siklus build & rilis independen:** Pembaruan UI di `web/` dapat di-deploy tanpa kompilasi ulang Rust, dan ukuran binary `daylog-server` tetap kecil.
 - **Keamanan & determinisme tinggi:** *Memory safety*, verifikasi SQL saat *compile-time* (`sqlx`), sanitasi HTML cepat (`ammonia`), serta Fisher–Yates deterministik (`ChaCha8Rng`).
 
 ### Trade-off

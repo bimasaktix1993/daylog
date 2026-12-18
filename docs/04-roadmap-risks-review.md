@@ -1,4 +1,4 @@
-# Product Requirements Document (PRD) — Diary (Bagian 25–32)
+# Product Requirements Document (PRD) — Daylog (Bagian 25–32)
 
 ## 25. MVP & Release Roadmap
 
@@ -9,20 +9,20 @@
 
 | Modul / Fitur | Business Value | Prioritas | Fase | Dependency Utama | Risiko Utama | Kompleksitas | Alasan Penempatan Fase |
 |---|---|---|---|---|---|---|---|
-| Diary Entry Core, Autosave, Draft Recovery, Versioning, H+1 Lock (`FR-DIARY-001..005`) | Menggantikan editor IS lama & menghilangkan insiden kehilangan data | P0 | MVP | Auth, Org Sync | Konflik konkurensi & sanitasi HTML | Medium | Fondasi utama operasional harian pegawai |
+| Daylog Entry Core, Autosave, Draft Recovery, Versioning, H+1 Lock (`FR-DIARY-001..005`) | Menggantikan editor IS lama & menghilangkan insiden kehilangan data | P0 | MVP | Auth, Org Sync | Konflik konkurensi & sanitasi HTML | Medium | Fondasi utama operasional harian pegawai |
 | Panel Konteks Eksternal Sales (`FR-DIARY-006`) | Menjaga paritas operasional harian tim Sales | P1 | MVP | Data Integration API, CRM | Kesiapan endpoint/payload CRM | Medium | Dibutuhkan agar tim Sales bisa beralih penuh dari IS lama |
 | Sinkronisasi Nusawork, Tim Multi-Fungsi, Delegasi (`FR-ORG-001..002`) | Struktur organisasi akurat, cuti/presensi valid, bebas *hardcode* | P0 | MVP | Nusawork API | Perubahan/ketidaklengkapan skema Nusawork | Medium | Prasyarat RBAC, Comparator, dan kepatuhan yang adil |
 | Autentikasi Google SSO + Lokal NIK & Password + RBAC (`FR-AUTH-001..002`) | Keamanan modern tanpa menyimpan password Nusawork | P0 | MVP | Google Workspace OAuth, Nusawork | Salah konfigurasi domain `hd` / *lockout* | Medium | Syarat mutlak keamanan sebelum *go-live* |
-| Comparator Screen (8 Status, Fisher–Yates, Team/Branch Activity, Ekspor) (`FR-COMP-001..002`) | Mendukung briefing harian adil bagi Helpdesk, QA, HRD, Sales | P0 | MVP | Diary Core, Org, Leave Data | Performa matriks pada tim besar | High | Fitur unggulan utama yang wajib menggantikan IS lama |
-| Search & History Terstruktur (`FR-SRCH-001`) | Menelusuri progres & riwayat mingguan sesuai RBAC | P0 | MVP | Diary Core, RBAC | Kebocoran cuplikan lintas akses | Medium | Paritas pencarian & tampilan mingguan IS lama |
+| Comparator Screen (8 Status, Fisher–Yates, Team/Branch Activity, Ekspor) (`FR-COMP-001..002`) | Mendukung briefing harian adil bagi Helpdesk, QA, HRD, Sales | P0 | MVP | Daylog Core, Org, Leave Data | Performa matriks pada tim besar | High | Fitur unggulan utama yang wajib menggantikan IS lama |
+| Search & History Terstruktur (`FR-SRCH-001`) | Menelusuri progres & riwayat mingguan sesuai RBAC | P0 | MVP | Daylog Core, RBAC | Kebocoran cuplikan lintas akses | Medium | Paritas pencarian & tampilan mingguan IS lama |
 | Dashboard Kepatuhan & Notifikasi In-App/Email (`FR-DASH-001`, `FR-NOTIF-001`) | Visibilitas kepatuhan adil & pengingat anti-spam | P1 | MVP | Work Calendar, Leave Data | Penalti palsu jika data cuti telat sinkron | Low–Medium | Mendorong adopsi dan kepatuhan pasca-peluncuran |
 | Data Integration API Dasar (Push, Webhook, Batch, Mapping, Replay) (`FR-INT-001`, `FR-INT-003`) | Menghapus penulisan langsung ke DB & akun semu `"G12"` | P0 | MVP | Auth, Org Sync | Event gagal mapping menumpuk | High | Diperlukan sejak hari pertama untuk laporan engineer & Sales |
 | AI Writing Assistant & AI Summarization + AI Governance (`FR-AI-001`) | Mengurangi waktu penulisan & mempercepat briefing | P1 | MVP | AI Gateway, RBAC, Legal Sign-off | Halusinasi, privasi data, pembengkakan biaya | Medium | Memberi diferensiasi nyata dibanding IS lama sejak rilis awal |
 | Admin Settings & Audit Logs (`FR-ADMIN-001`) | Kendali operasional & kepatuhan keamanan | P0 | MVP | Seluruh Modul MVP | Hak baca admin tercampur konten diary | Medium | Dibutuhkan untuk mengoperasikan sistem secara mandiri |
-| AI Comparator & AI Q&A (`FR-AI-002`) | Deteksi *blocker* berulang & tanya-jawab progres lintas waktu | P1 | Phase 2 | AI Governance, Indeks Diary | Risiko halusinasi lintas periode & *prompt injection* | High | Butuh data diary yang cukup dan tata kelola AI yang sudah teruji |
+| AI Comparator & AI Q&A (`FR-AI-002`) | Deteksi *blocker* berulang & tanya-jawab progres lintas waktu | P1 | Phase 2 | AI Governance, Indeks Daylog | Risiko halusinasi lintas periode & *prompt injection* | High | Butuh data diary yang cukup dan tata kelola AI yang sudah teruji |
 | Voice Input STT Indonesia–Inggris (`FR-VOICE-001`) | Memudahkan pengisian cepat bagi pegawai mobile/lapangan | P1 | Phase 2 | STT Provider, Legal Sign-off | Akurasi *code-switching* & biaya transkripsi | Medium | Nilai tambah mobilitas; tidak memblokir penggantian IS lama |
 | Scheduled Pull Connector & Notifikasi WA/Chat (`FR-INT-002`, `FR-NOTIF-002`) | Otomasi sumber pasif (Git/Jira) & jangkauan notifikasi mobile | P1–P2 | Phase 2 | External APIs, Chat/WA Gateway | *Rate limit* pihak ketiga & notifikasi berlebihan | Medium | Ekspansi ekosistem setelah integrasi push/webhook stabil |
-| Mode 3 — Standalone (`FR-AUTH-003`) | Kemandirian penuh tanpa ketergantungan Nusawork | P2 | Phase 2 | Auth & Org Core | Kompleksitas pengelolaan struktur manual | Medium | Diperlukan saat Diary mulai dipakai di luar lingkungan Nusawork |
+| Mode 3 — Standalone (`FR-AUTH-003`) | Kemandirian penuh tanpa ketergantungan Nusawork | P2 | Phase 2 | Auth & Org Core | Kompleksitas pengelolaan struktur manual | Medium | Diperlukan saat Daylog mulai dipakai di luar lingkungan Nusawork |
 | MCP Server OAuth (`FR-MCP-001`) | Integrasi asisten AI eksternal (Claude, dll.) atas nama user | P2 | Phase 3 | OAuth 2.1 Server, Concurrency Control | Risiko otorisasi & aksi tulis tanpa pengawasan | High | Kompleksitas keamanan tinggi; paling aman setelah API & audit matang |
 | Mode 2 (External IdP OIDC/SAML/SCIM) & Identity Mode Migration (`FR-AUTH-003`) | Standar enterprise untuk ekspansi organisasi lain | P2 | Phase 3 | User Identity Architecture | Konflik pemetaan akun saat migrasi | High | Tidak mendesak untuk instalasi internal Nusawork |
 | Semantic Search (`FR-SRCH-002`) | Pencarian lintas istilah berbasis makna | P2 | Phase 3 | AI Infra, Vector Index + RBAC | Kebocoran konteks pada *vector search* | Medium | Peningkatan kenyamanan setelah volume diary tumbuh |
@@ -45,10 +45,10 @@
 | Risk ID | Risiko | Dampak | Probabilitas | Strategi Mitigasi |
 |---|---|---|---|---|
 | `RSK-01` | Endpoint Nusawork tidak menyediakan hierarki atasan lengkap atau sering mengalami *downtime* | Tinggi | Sedang | Lakukan verifikasi payload Nusawork sebelum pengembangan; sediakan fitur *override* struktur/atasan manual oleh Admin dan cache lokal untuk *graceful degradation*. |
-| `RSK-02` | Resistensi pegawai karena Diary dipersepsikan sebagai alat pengawasan mikro (*micromanagement*) | Tinggi | Sedang | Sosialisasikan prinsip non-disipliner; larang metrik jumlah kata/skor AI di dashboard; tonjolkan manfaat AI Writing Assistant & autosave untuk mengurangi beban kerja pegawai. |
+| `RSK-02` | Resistensi pegawai karena Daylog dipersepsikan sebagai alat pengawasan mikro (*micromanagement*) | Tinggi | Sedang | Sosialisasikan prinsip non-disipliner; larang metrik jumlah kata/skor AI di dashboard; tonjolkan manfaat AI Writing Assistant & autosave untuk mengurangi beban kerja pegawai. |
 | `RSK-03` | Kebocoran data lintas hak akses melalui hasil AI, pencarian, atau tautan Comparator yang dibagikan | Kritis | Rendah–Sedang | Terapkan *server-side RBAC pre-filtering* pada setiap kueri, indeks pencarian, prompt AI, dan ekspor; wajib lulus uji penetrasi dan pengujian IDOR sebelum rilis. |
 | `RSK-04` | Biaya pemakaian API AI (dan STT pada Phase 2) membengkak di luar kendali | Sedang | Sedang | Terapkan kuota harian/bulanan per pengguna & organisasi, caching ringkasan tim, pembatasan panjang konteks, serta peringatan ambang batas biaya bagi Admin. |
-| `RSK-05` | Keterlambatan penyesuaian sistem sumber (CRM/Helpdesk) dalam mengadopsi Data Integration API baru | Sedang | Tinggi | Rilis spesifikasi OpenAPI 3.1 lebih awal dan sediakan adapter/bridge sementara yang memanggil Data Integration API (tetap tanpa tulis langsung ke DB Diary). |
+| `RSK-05` | Keterlambatan penyesuaian sistem sumber (CRM/Helpdesk) dalam mengadopsi Data Integration API baru | Sedang | Tinggi | Rilis spesifikasi OpenAPI 3.1 lebih awal dan sediakan adapter/bridge sementara yang memanggil Data Integration API (tetap tanpa tulis langsung ke DB Daylog). |
 | `RSK-06` | Data cuti/hari libur belum tersinkronisasi akurat sehingga pegawai cuti ditandai tidak patuh | Sedang | Sedang | Pisahkan status *"Belum Diketahui Status Kerjanya"* dari *"Belum Mengisi"* dan sediakan override kalender libur/cuti manual bagi HRD/Admin. |
 | `RSK-07` | Halusinasi atau *prompt injection* dari teks diary/aktivitas eksternal memengaruhi ringkasan AI | Sedang | Sedang | Isolasi data tak tepercaya di prompt, wajibkan sitasi sumber pada ringkasan AI, tampilkan badge *"Dihasilkan AI"*, dan pertahankan *human-in-the-loop*. |
 
@@ -63,7 +63,7 @@
 ### Constraints (Batasan Tegas)
 - `CON-01`: Arsitektur awal adalah **single-tenant per instalasi** (bukan multi-tenant SaaS).
 - `CON-02`: Dokumen ini **stack-agnostic** (tidak mengunci ke bahasa pemrograman, framework, database, atau vendor AI tertentu).
-- `CON-03`: **Tidak ada autentikasi password ke Nusawork** dan **tidak ada penyimpanan password Nusawork** di Diary; autentikasi murni Google SSO + lokal NIK & password yang dikelola Diary.
+- `CON-03`: **Tidak ada autentikasi password ke Nusawork** dan **tidak ada penyimpanan password Nusawork** di Daylog; autentikasi murni Google SSO + lokal NIK & password yang dikelola Daylog.
 - `CON-04`: Dilarang menggunakan akun pegawai semu (seperti `"G12"`) atau penulisan langsung ke database dari sistem eksternal.
 - `CON-05`: Seluruh fitur AI dilarang beroperasi secara diam-diam (wajib berlabel dan melalui konfirmasi pengguna) dan dilarang menjadi dasar tunggal evaluasi kinerja/disipliner.
 - `CON-06`: Kepatuhan terhadap UU Pelindungan Data Pribadi (UU No. 27 Tahun 2022) wajib menjadi acuan pengelolaan data pegawai.
@@ -76,7 +76,7 @@
 |---|---|---|---|
 | `DEC-01` | Model deployment adalah **single-tenant per instalasi** (Opsi A). | 18 Des 2026 | Stakeholder / User |
 | `DEC-02` | Ruang lingkup **MVP** adalah paket Lean pengganti IS lama + **AI Writing Assistant & AI Summarization** (Opsi B). | 18 Des 2026 | Stakeholder / User |
-| `DEC-03` | Autentikasi Nusawork ditiadakan; login menggunakan **Google SSO** + **lokal NIK & password** yang dikelola Diary. Nusawork murni sebagai *source of truth* HRIS. | 18 Des 2026 | Stakeholder / User |
+| `DEC-03` | Autentikasi Nusawork ditiadakan; login menggunakan **Google SSO** + **lokal NIK & password** yang dikelola Daylog. Nusawork murni sebagai *source of truth* HRIS. | 18 Des 2026 | Stakeholder / User |
 | `DEC-04` | Kebijakan akses: **atasan baru melihat riwayat historis bawahan** (atasan lama kehilangan akses), **aktivitas tersembunyi tetap terlihat atasan**, dan **Admin sistem tidak otomatis berhak baca isi diary** (Opsi B). | 18 Des 2026 | Stakeholder / User |
 | `DEC-05` | Aktivitas tanpa pemilik individual disimpan sebagai **Team/Branch Activity** di Comparator Screen, dan kebutuhan rencana 1 minggu Sales disajikan via **panel konteks eksternal read-only** (Opsi A). | 18 Des 2026 | Stakeholder / User |
 
@@ -88,7 +88,7 @@
 | `OQ-02` | Apakah rekan satu tim (`Member`) secara default boleh membaca diary seluruh rekan di tim kerjanya, atau hanya atasan? | Pak Wardi & Kepala Unit | **Ya (dapat dikonfigurasi per tim)** agar mendukung transparansi briefing harian seperti IS lama. |
 | `OQ-03` | Berapa jendela waktu historis yang dapat dilihat atasan baru saat pegawai berpindah (penuh sejak bergabung atau dibatasi misal 6 bulan terakhir)? | HRD & Legal | Default **penuh**, dengan pengaturan konfigurasi jendela waktu (misal 6/12 bulan) di halaman Admin. |
 | `OQ-04` | Penyedia AI (cloud enterprise vs *self-hosted LLM*) dan masa retensi diary pegawai keluar (3 vs 5 tahun) mana yang disetujui secara hukum/UU PDP? | Legal / DPO & IT Security | API enterprise dengan *zero data retention/training* + retensi arsip 3 tahun (menunggu tinjauan Legal). |
-| `OQ-05` | Apakah endpoint Nusawork saat ini sudah mengembalikan data hierarki atasan langsung (`manager_id`) secara akurat untuk seluruh cabang? | Tim IT / Nusawork | Wajib diverifikasi sebelum Sprint 1; siapkan *manual override* di Diary jika data belum lengkap. |
+| `OQ-05` | Apakah endpoint Nusawork saat ini sudah mengembalikan data hierarki atasan langsung (`manager_id`) secara akurat untuk seluruh cabang? | Tim IT / Nusawork | Wajib diverifikasi sebelum Sprint 1; siapkan *manual override* di Daylog jika data belum lengkap. |
 
 ## 30. Requirement Traceability Matrix
 
@@ -119,7 +119,7 @@ Berikut ringkasan hasil pemeriksaan akhir terhadap seluruh 32 bagian PRD ini:
 | Aspek Pemeriksaan | Status | Temuan & Catatan Review |
 |---|---|---|
 | 1. Kelengkapan Requirement | Memadai | Seluruh modul inti, 4 kapabilitas wajib (AI, MCP, Voice, Data Integration API), 3 mode identitas, NFR, model data konseptual, 20 edge cases, dan strategi migrasi telah tercakup dengan status jelas. |
-| 2. Konsistensi Antarmodul | Konsisten | Istilah **Diary** dan **diary entry** konsisten; keputusan *single-tenant*, pemisahan autentikasi dari Nusawork, *Team/Branch Activity*, dan akses historis atasan selaras dari Bagian 2 hingga Bagian 30. |
+| 2. Konsistensi Antarmodul | Konsisten | Istilah **Daylog** dan **diary entry** konsisten; keputusan *single-tenant*, pemisahan autentikasi dari Nusawork, *Team/Branch Activity*, dan akses historis atasan selaras dari Bagian 2 hingga Bagian 30. |
 | 3. Konflik Aturan Bisnis | Terselesaikan | Tarik-menarik antara aturan `1 diary/pegawai/hari` vs laporan cabang tanpa individu diselesaikan lewat entitas terpisah `activity_items` (`team_id`/`branch_id`); tarik-menarik privasi vs briefing diselesaikan lewat pemisahan hak baca Admin & kontrol visibilitas draft. |
 | 4. Hak Akses & Keamanan | Kuat | Prinsip *least privilege*, *deny by default*, penghapusan password Nusawork, TLS penuh, *pre-retrieval RBAC* untuk AI/Search/MCP, dan 6 jenis audit log terpisah telah didefinisikan tegas. |
 | 5. Edge Cases | Lengkap | Seluruh 20 skenario kegagalan kritis (termasuk offline, konflik versi web vs MCP, lewat tengah malam, aktivitas terlambat pada diary `Locked`, dan HRIS *down*) telah memiliki *expected behavior* dan mekanisme *recovery*. |

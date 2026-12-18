@@ -1,11 +1,11 @@
-# Diary — Product Requirements Document (PRD)
+# Daylog — Product Requirements Document (PRD)
 
-Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **Diary** — aplikasi catatan kerja harian pegawai (*daily work report / asynchronous daily standup*) yang menggantikan modul lama **"Diary/Scrum"** pada sistem internal (IS).
+Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **Daylog** — aplikasi catatan kerja harian pegawai (*daily work report / asynchronous daily standup*) yang menggantikan modul lama **"Diary/Scrum"** pada sistem internal (IS).
 
 ## Ringkasan Keputusan Arsitektur & Ruang Lingkup
 
 - **Model Deployment:** Single-tenant (per instalasi organisasi)
-- **Ruang Lingkup MVP:** Paket pengganti IS lama (Diary Entry, Autosave/Recovery, Comparator Screen, Tim & RBAC, Sinkronisasi HRIS Nusawork, Data Integration API dasar) + **AI Writing Assistant** & **AI Summarization**
+- **Ruang Lingkup MVP:** Paket pengganti IS lama (Daylog Entry, Autosave/Recovery, Comparator Screen, Tim & RBAC, Sinkronisasi HRIS Nusawork, Data Integration API dasar) + **AI Writing Assistant** & **AI Summarization**
 - **Autentikasi & Identitas:** Nusawork murni sebagai *source of truth* kepegawaian (tanpa autentikasi password ke Nusawork); login menggunakan **Google Sign-In (SSO)** dan **lokal NIK + password**
 - **Privasi & Akses Historis:** Atasan baru melihat riwayat historis bawahan (atasan lama kehilangan akses); aktivitas integrasi yang disembunyikan pegawai tetap terlihat atasan dengan penanda status; Administrator sistem tidak otomatis memiliki hak baca isi diary
 - **Aktivitas Tim & Sales:** Aktivitas tanpa pemilik individual disimpan sebagai *Team/Branch Activity* (menggantikan akun semu seperti `"G12"`); kebutuhan rencana 1 minggu Sales disajikan via panel konteks eksternal (*read-only*)
@@ -26,11 +26,11 @@ Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **
 ## Inisialisasi ke GitHub Repository
 
 ```bash
-cd diary
+cd daylog
 git init
 git add .
-git commit -m "docs: add initial PRD for Diary v1.0"
+git commit -m "docs: add initial PRD for Daylog v1.0"
 git branch -M main
-git remote add origin https://github.com/wardix/diary.git
+git remote add origin https://github.com/wardix/daylog.git
 git push -u origin main
 ```
