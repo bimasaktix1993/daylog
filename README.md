@@ -19,6 +19,9 @@ Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **
   3. [Bagian 17–24: MCP, Voice Input, Data Integration API, Identity, ERD, IA, Edge Cases, & Legacy Migration](./docs/03-integrations-data-edge.md)
   4. [Bagian 25–32: Roadmap, Dependencies, Risks, Assumptions, Decisions, Traceability, Readiness, & Final Review](./docs/04-roadmap-risks-review.md)
 
+- **Architecture Decision Records (ADR):**
+  - [ADR-0001: Tech Stack & Workspace Architecture](./docs/adr/0001-tech-stack.md)
+
 ## Inisialisasi ke GitHub Repository
 
 ```bash
