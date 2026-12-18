@@ -12,6 +12,7 @@ Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **
 
 ## Struktur Dokumen
 
+- **Panduan AI Coding Agent & TDD:** [AGENTS.md](./AGENTS.md)
 - **Versi Utuh (Semua 32 Bagian):** [PRD.md](./PRD.md)
 - **Versi Modular (Direkomendasikan untuk Review PR):**
   1. [Bagian 1–9: Overview, Visi, Metrics, Scope, & Product Modules](./docs/01-overview-and-modules.md)
