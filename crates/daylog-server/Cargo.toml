@@ -30,6 +30,7 @@ time.workspace = true
 totp-rs.workspace = true
 tower-sessions.workspace = true
 tower-sessions-sqlx-store.workspace = true
+utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
