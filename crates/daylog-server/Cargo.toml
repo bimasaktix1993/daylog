@@ -19,6 +19,7 @@ daylog-db = { path = "../daylog-db" }
 daylog-integrations = { path = "../daylog-integrations" }
 hex.workspace = true
 hmac.workspace = true
+lettre.workspace = true
 object_store.workspace = true
 rand.workspace = true
 serde.workspace = true
