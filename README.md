@@ -22,11 +22,11 @@ Repositori dokumentasi **Product Requirements Document (PRD)** untuk aplikasi **
 ## Inisialisasi ke GitHub Repository
 
 ```bash
-cd diary-prd
+cd diary
 git init
 git add .
 git commit -m "docs: add initial PRD for Diary v1.0"
 git branch -M main
-git remote add origin https://github.com/wardix/diary-prd.git
+git remote add origin https://github.com/wardix/diary.git
 git push -u origin main
 ```
