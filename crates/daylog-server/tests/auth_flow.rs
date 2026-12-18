@@ -428,3 +428,142 @@ async fn session_cookie_sets_httponly_secure_and_samesite_lax(pool: PgPool) {
         "cookie missing SameSite=Lax: {cookie}"
     );
 }
+
+#[sqlx::test(migrations = "../daylog-db/migrations")]
+async fn revoked_google_identity_cannot_login_after_unlink(pool: PgPool) {
+    let store = setup_session_store(&pool).await;
+    let users = UserRepository::new(&pool);
+    let user = users
+        .create(CreateUser {
+            nik: "EMP-404".to_string(),
+            email: "dimas@daylog.co.id".to_string(),
+            full_name: "Dimas Saputra".to_string(),
+            job_title: None,
+            timezone: "Asia/Jakarta".to_string(),
+            primary_branch_id: None,
+            primary_dept_id: None,
+        })
+        .await
+        .expect("create employee");
+
+    let auth = AuthService::new(&pool, &store, AuthPolicy::default());
+    // Add local login so Google is not the last remaining login method
+    auth.set_local_password(user.id, "EMP-404", "StrongPass!2026")
+        .await
+        .expect("set local password");
+
+    let mock_server = MockServer::start().await;
+    mock_google_oidc(
+        &mock_server,
+        "google-sub-dimas-001",
+        "dimas@daylog.co.id",
+        true,
+        Some("daylog.co.id"),
+    )
+    .await;
+    let oidc = oidc_client(&mock_server, vec!["daylog.co.id"]);
+
+    // First Google login links the Google identity
+    let s1 = make_session_for_test(&store);
+    auth.login_with_google(&oidc, "code-initial", &s1)
+        .await
+        .expect("initial Google login should succeed");
+
+    // Explicitly unlink Google identity
+    auth.unlink_identity(user.id, "google")
+        .await
+        .expect("unlink Google identity should succeed");
+
+    // Subsequent Google login using the revoked identity must be rejected
+    let s2 = make_session_for_test(&store);
+    let err = auth
+        .login_with_google(&oidc, "code-after-unlink", &s2)
+        .await
+        .expect_err("revoked Google identity must be rejected");
+    assert!(
+        matches!(err, AuthError::IdentityRevoked),
+        "expected AuthError::IdentityRevoked, got {err:?}"
+    );
+    assert!(
+        s2.id().is_none(),
+        "rejected login must not create an active session"
+    );
+
+    // Ensure the revoked identity was not silently re-activated
+    let identities = UserIdentityRepository::new(&pool);
+    let identity = identities
+        .find_by_provider_subject("google", "google-sub-dimas-001")
+        .await
+        .expect("query identity")
+        .expect("identity row should still exist");
+    assert!(!identity.is_active);
+    assert!(identity.revoked_at.is_some());
+}
+
+#[sqlx::test(migrations = "../daylog-db/migrations")]
+async fn repeated_failed_totp_attempts_trigger_lockout(pool: PgPool) {
+    let store = setup_session_store(&pool).await;
+    let users = UserRepository::new(&pool);
+    let user = users
+        .create(CreateUser {
+            nik: "EMP-405".to_string(),
+            email: "rina@daylog.co.id".to_string(),
+            full_name: "Rina Kusuma".to_string(),
+            job_title: None,
+            timezone: "Asia/Jakarta".to_string(),
+            primary_branch_id: None,
+            primary_dept_id: None,
+        })
+        .await
+        .expect("create employee");
+
+    let policy = AuthPolicy {
+        max_failed_attempts: 3,
+        lockout_duration: Duration::minutes(15),
+        reset_token_ttl: Duration::minutes(30),
+    };
+    let auth = AuthService::new(&pool, &store, policy);
+    auth.set_local_password(user.id, "EMP-405", "ValidPass!2026")
+        .await
+        .expect("set local password");
+
+    let secret = generate_totp_secret();
+    auth.enable_mfa_totp(user.id, &secret)
+        .await
+        .expect("enable TOTP");
+
+    let totp = TOTP::new(
+        Algorithm::SHA1,
+        6,
+        1,
+        30,
+        Secret::Encoded(secret.clone()).to_bytes().unwrap(),
+        Some("Daylog".to_string()),
+        "rina@daylog.co.id".to_string(),
+    )
+    .expect("construct TOTP");
+    let valid_code = totp.generate_current().expect("generate TOTP code");
+    let wrong_code = if valid_code == "000000" {
+        "999999"
+    } else {
+        "000000"
+    };
+
+    // 3 consecutive failed TOTP attempts must be recorded
+    for _ in 0..3 {
+        let s = make_session_for_test(&store);
+        let err = auth
+            .login_with_local_nik("EMP-405", "ValidPass!2026", Some(wrong_code), &s)
+            .await
+            .expect_err("wrong TOTP code must fail");
+        assert!(matches!(err, AuthError::InvalidTotpCode));
+    }
+
+    // 4th attempt must be locked out even with a valid TOTP code
+    let s_locked = make_session_for_test(&store);
+    let err_lock = auth
+        .login_with_local_nik("EMP-405", "ValidPass!2026", Some(&valid_code), &s_locked)
+        .await
+        .expect_err("account must be locked out after repeated failed TOTP attempts");
+    assert!(matches!(err_lock, AuthError::LockedOut));
+}

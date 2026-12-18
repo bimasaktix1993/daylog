@@ -52,6 +52,8 @@ pub enum AuthError {
     CannotRemoveLastLoginMethod,
     #[error("user not provisioned for Google SSO auto-linking")]
     UserNotProvisioned,
+    #[error("login identity has been revoked")]
+    IdentityRevoked,
     #[error("Google OIDC verification failed: {0}")]
     GoogleOidc(#[from] GoogleOidcError),
     #[error("database error: {0}")]
@@ -182,16 +184,28 @@ impl<'a> AuthService<'a> {
             .map_err(|e| match e {
                 daylog_db::DbError::Sqlx(se) => AuthError::Db(se),
             })? {
-            users
+            let existing_user = users
                 .find_by_id(existing_identity.user_id)
                 .await
                 .map_err(|e| match e {
                     daylog_db::DbError::Sqlx(se) => AuthError::Db(se),
                 })?
-                .ok_or(AuthError::UserNotProvisioned)?
+                .ok_or(AuthError::UserNotProvisioned)?;
+
+            if existing_user.status != "active" {
+                self.revoke_all_user_sessions(existing_user.id).await?;
+                return Err(AuthError::AccountInactive);
+            }
+
+            if !existing_identity.is_active || existing_identity.revoked_at.is_some() {
+                return Err(AuthError::IdentityRevoked);
+            }
+
+            existing_user
         } else {
             // Anti-account takeover: auto-link ONLY to an existing provisioned active employee
-            // matching the verified Workspace email.
+            // matching the verified Workspace email, and never silently re-link an explicitly
+            // revoked Google identity.
             let provisioned = users
                 .find_by_email(&verified.email)
                 .await
@@ -202,6 +216,25 @@ impl<'a> AuthService<'a> {
 
             if provisioned.status != "active" {
                 return Err(AuthError::AccountInactive);
+            }
+
+            let has_revoked_google: bool = sqlx::query_scalar(
+                r#"
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM user_identities
+                    WHERE user_id = $1
+                      AND provider = 'google'
+                      AND (is_active = FALSE OR revoked_at IS NOT NULL)
+                )
+                "#,
+            )
+            .bind(provisioned.id)
+            .fetch_one(self.pool)
+            .await?;
+
+            if has_revoked_google {
+                return Err(AuthError::IdentityRevoked);
             }
 
             identities
@@ -346,9 +379,12 @@ impl<'a> AuthService<'a> {
         }
 
         if mfa_enabled {
-            let secret = totp_secret.ok_or(AuthError::InvalidTotpCode)?;
-            let code = totp_code.ok_or(AuthError::InvalidTotpCode)?;
-            if !verify_totp_code(&secret, code)? {
+            let valid = match (totp_secret.as_deref(), totp_code) {
+                (Some(secret), Some(code)) => verify_totp_code(secret, code).unwrap_or(false),
+                _ => false,
+            };
+            if !valid {
+                self.record_login_attempt(nik, false).await?;
                 return Err(AuthError::InvalidTotpCode);
             }
         }
