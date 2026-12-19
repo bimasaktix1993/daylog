@@ -12,3 +12,4 @@ pub mod org_sync;
 pub mod pull_and_push;
 pub mod sales_context;
 pub mod search;
+pub mod standalone_auth;
