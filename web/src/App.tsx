@@ -4,6 +4,7 @@ import { RoleGuard } from "./components/RoleGuard";
 import { EmptyState } from "./components/StateViews";
 import { LoginPage } from "./pages/LoginPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
+import { TodayDiaryPage } from "./pages/TodayDiaryPage";
 
 function PlaceholderPage({ title, description }: { title: string; description: string }) {
   return (
@@ -34,15 +35,7 @@ export default function App() {
           </RoleGuard>
         }
       >
-        <Route
-          path="/today"
-          element={
-            <PlaceholderPage
-              title="Daylog Hari Ini"
-              description="Tulis catatan kerja harian Anda di sini."
-            />
-          }
-        />
+        <Route path="/today" element={<TodayDiaryPage />} />
         <Route
           path="/history"
           element={

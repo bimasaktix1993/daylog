@@ -7,7 +7,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import App from "../App";
 import { AuthProvider, type AuthUser } from "../auth/AuthContext";
 
-const server = setupServer();
+const server = setupServer(
+  http.get("/api/v1/integrations/activities", () => HttpResponse.json({ items: [] })),
+  http.get("/api/v1/integrations/context/sales/:nik", () =>
+    HttpResponse.json({ leads: [], activities: [], upcoming_plans: [] }),
+  ),
+);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
