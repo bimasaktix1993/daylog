@@ -1,0 +1,32 @@
+[Unit]
+Description=Daylog API Server (Rust/Axum)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=daylog
+Group=daylog
+WorkingDirectory=/opt/daylog
+EnvironmentFile=/etc/daylog/daylog-server.env
+ExecStart=/opt/daylog/bin/daylog-server
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+LimitNOFILE=65536
+
+# Security Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/daylog /var/log/daylog
+
+[Install]
+WantedBy=multi-user.target
