@@ -64,6 +64,31 @@ export function ComparatorPage() {
   const [teamActivities, setTeamActivities] = useState<TeamBranchActivity[]>([]);
   const [presentationMode, setPresentationMode] = useState(false);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [aiComparator, setAiComparator] = useState<{
+    label: string;
+    interpretation: string;
+    carry_overs: string[];
+    blockers: string[];
+    recurring_tasks: string[];
+    citations: Array<{ source_id: string; entry_date: string; owner_name: string }>;
+  } | null>(null);
+
+  async function runAiComparator() {
+    const sorted = [...dates].sort();
+    const today = new Date().toISOString().slice(0, 10);
+    const res = await fetch("/api/v1/ai/comparator", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        from: sorted[0] ?? today,
+        to: sorted[sorted.length - 1] ?? today,
+      }),
+    });
+    if (res.ok) {
+      setAiComparator(await res.json());
+    }
+  }
   const [scrollOffset, setScrollOffset] = useState(0);
 
   useEffect(() => {
@@ -141,6 +166,9 @@ export function ComparatorPage() {
         >
           Ringkasan AI
         </button>
+        <button type="button" className="btn-secondary" onClick={runAiComparator}>
+          Analisis AI Comparator
+        </button>
         <a className="btn-secondary" href="/api/v1/comparator/export?format=xlsx">
           Ekspor Excel
         </a>
@@ -153,6 +181,31 @@ export function ComparatorPage() {
         <section className="ai-preview-box" aria-label="AI Summary Comparator">
           <span className="ai-badge">Dihasilkan AI</span>
           <p>{aiSummary}</p>
+        </section>
+      )}
+
+      {aiComparator && (
+        <section className="ai-preview-box" aria-label="Analisis AI Comparator">
+          <span className="ai-badge">{aiComparator.label}</span>
+          <p>{aiComparator.interpretation}</p>
+          <h3>Carry-over (Tertunda)</h3>
+          <ul>
+            {aiComparator.carry_overs.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3>Blocker</h3>
+          <ul>
+            {aiComparator.blockers.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          <h3>Tugas Berulang Tanpa Progres</h3>
+          <ul>
+            {aiComparator.recurring_tasks.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
         </section>
       )}
 

@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod ai_gateway;
+pub mod ai_phase2;
 pub mod auth;
 pub mod collaboration;
 pub mod comparator;
