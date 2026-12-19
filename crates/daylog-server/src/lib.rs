@@ -10,3 +10,4 @@ pub mod notifications;
 pub mod org_sync;
 pub mod sales_context;
 pub mod search;
+pub mod standalone_auth;

@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { StandaloneModePanel } from "../components/StandaloneModePanel";
 
 const TABS = [
   "Pengaturan Organisasi",
+  "Mode Standalone (Mode 3)",
   "Tim & Role",
   "Integrasi & Replay Queue",
   "Kuota AI",
@@ -32,7 +34,11 @@ export function AdminConsolePage() {
 
       <section className="card" role="tabpanel" aria-label={activeTab}>
         <h2>{activeTab}</h2>
-        <p>Kelola konfigurasi {activeTab.toLowerCase()} secara teraudit melalui API Admin.</p>
+        {activeTab === "Mode Standalone (Mode 3)" ? (
+          <StandaloneModePanel />
+        ) : (
+          <p>Kelola konfigurasi {activeTab.toLowerCase()} secara teraudit melalui API Admin.</p>
+        )}
       </section>
     </section>
   );
