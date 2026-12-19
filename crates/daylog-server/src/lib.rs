@@ -16,3 +16,4 @@ pub mod sales_context;
 pub mod search;
 pub mod semantic_search;
 pub mod standalone_auth;
+pub mod voice;
