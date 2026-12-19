@@ -9,5 +9,6 @@ pub mod diary;
 pub mod integrations_api;
 pub mod notifications;
 pub mod org_sync;
+pub mod pull_and_push;
 pub mod sales_context;
 pub mod search;
