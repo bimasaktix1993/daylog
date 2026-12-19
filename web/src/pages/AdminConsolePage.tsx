@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { IdentityMigrationWizard } from "../components/IdentityMigrationWizard";
 import { StandaloneModePanel } from "../components/StandaloneModePanel";
 
 const TABS = [
   "Pengaturan Organisasi",
   "Mode Standalone (Mode 3)",
+  "Migrasi Mode Identitas",
   "Tim & Role",
   "Integrasi & Replay Queue",
   "Kuota AI",
@@ -36,6 +38,8 @@ export function AdminConsolePage() {
         <h2>{activeTab}</h2>
         {activeTab === "Mode Standalone (Mode 3)" ? (
           <StandaloneModePanel />
+        ) : activeTab === "Migrasi Mode Identitas" ? (
+          <IdentityMigrationWizard />
         ) : (
           <p>Kelola konfigurasi {activeTab.toLowerCase()} secara teraudit melalui API Admin.</p>
         )}
