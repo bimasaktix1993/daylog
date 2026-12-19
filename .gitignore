@@ -15,3 +15,6 @@ Thumbs.db
 
 # Rust / Cargo
 /target
+
+web/node_modules/
+web/dist/
