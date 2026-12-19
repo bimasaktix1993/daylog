@@ -1,0 +1,10 @@
+{
+  "name": "Daylog — Digital Work Diary",
+  "short_name": "Daylog",
+  "description": "Digital work diary dengan dukungan draft offline dan notifikasi Web Push.",
+  "start_url": "/today",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "lang": "id"
+}
