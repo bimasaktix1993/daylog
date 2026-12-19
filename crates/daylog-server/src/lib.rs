@@ -2,6 +2,7 @@ pub mod admin;
 pub mod ai_gateway;
 pub mod auth;
 pub mod collaboration;
+pub mod comparator;
 pub mod dashboard;
 pub mod diary;
 pub mod integrations_api;
