@@ -218,7 +218,7 @@ async fn load_authorized_entries(
 
     let rows = sqlx::query(
         r#"
-        SELECT de.id, de.user_id, u.full_name, de.entry_date, de.content_plain
+        SELECT de.id, de.user_id, u.full_name, de.entry_date, de.content_html
         FROM diary_entries de
         JOIN users u ON u.id = de.user_id
         WHERE de.entry_date >= $1
@@ -270,7 +270,7 @@ async fn load_authorized_entries(
             owner_id: r.get("user_id"),
             owner_name: r.get("full_name"),
             entry_date: r.get("entry_date"),
-            content_plain: r.get("content_plain"),
+            content_plain: r.get("content_html"),
         })
         .collect())
 }

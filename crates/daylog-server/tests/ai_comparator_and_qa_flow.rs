@@ -13,6 +13,21 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+async fn seed_branch(pool: &PgPool, ext_id: &str, name: &str) -> Uuid {
+    sqlx::query_scalar(
+        r#"
+        INSERT INTO organizational_units (external_id, name, type)
+        VALUES ($1, $2, 'branch')
+        RETURNING id
+        "#,
+    )
+    .bind(ext_id)
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .expect("seed branch")
+}
+
 async fn seed_user(pool: &PgPool, emp_code: &str, name: &str, branch_id: Uuid) -> Uuid {
     let user_id = Uuid::new_v4();
     sqlx::query(
@@ -65,15 +80,14 @@ async fn seed_entry(
     let id = Uuid::new_v4();
     sqlx::query(
         r#"
-        INSERT INTO diary_entries (id, user_id, entry_date, status, content_html, content_plain, version)
-        VALUES ($1, $2, $3, $4, $5, $6, 1)
+        INSERT INTO diary_entries (id, user_id, entry_date, status, content_html, version)
+        VALUES ($1, $2, $3, $4, $5, 1)
         "#,
     )
     .bind(id)
     .bind(owner_id)
     .bind(entry_date)
     .bind(status)
-    .bind(content_html)
     .bind(content_html)
     .execute(pool)
     .await
@@ -98,8 +112,8 @@ async fn ai_qa_enforces_pre_retrieval_rbac_and_returns_source_citations(pool: Pg
         .mount(&mock_server)
         .await;
 
-    let branch_a = Uuid::new_v4();
-    let branch_b = Uuid::new_v4();
+    let branch_a = seed_branch(&pool, "BR-A", "Cabang A").await;
+    let branch_b = seed_branch(&pool, "BR-B", "Cabang B").await;
 
     let viewer_a = seed_user(&pool, "VWA-001", "Viewer Cabang A", branch_a).await;
     seed_role(&pool, viewer_a, "viewer", "branch", Some(branch_a)).await;
@@ -193,7 +207,7 @@ async fn ai_comparator_detects_carry_over_and_blockers_with_citations(pool: PgPo
         .mount(&mock_server)
         .await;
 
-    let branch = Uuid::new_v4();
+    let branch = seed_branch(&pool, "BR-MAIN", "Cabang Utama").await;
     let mgr = seed_user(&pool, "MGR-001", "Manager Tim", branch).await;
     seed_role(&pool, mgr, "viewer", "branch", Some(branch)).await;
     let member = seed_user(&pool, "MEM-001", "Anggota Tim", branch).await;

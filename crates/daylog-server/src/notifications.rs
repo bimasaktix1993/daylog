@@ -374,8 +374,8 @@ impl NotificationService {
                 ) AS is_on_leave,
                 COALESCE(p.daily_reminder_enabled, TRUE) AS daily_reminder_enabled,
                 COALESCE(p.email_enabled, TRUE) AS email_enabled,
-                COALESCE(p.work_start_hour, 8) AS work_start_hour,
-                COALESCE(p.work_end_hour, 17) AS work_end_hour,
+                COALESCE(p.work_start_hour, 8::SMALLINT) AS work_start_hour,
+                COALESCE(p.work_end_hour, 17::SMALLINT) AS work_end_hour,
                 COALESCE(p.timezone, 'Asia/Jakarta') AS timezone
             FROM users u
             LEFT JOIN diary_entries d
