@@ -31,6 +31,7 @@ sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time.workspace = true
+tokio.workspace = true
 totp-rs.workspace = true
 tower-sessions.workspace = true
 tower-sessions-sqlx-store.workspace = true
@@ -38,6 +39,5 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
 tower.workspace = true
 wiremock.workspace = true
