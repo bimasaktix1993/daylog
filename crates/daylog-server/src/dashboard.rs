@@ -325,7 +325,7 @@ impl DashboardService {
             r#"
             SELECT DISTINCT u.id, u.full_name
             FROM users u
-            WHERE u.is_active = TRUE
+            WHERE u.status = 'active'
               AND (
                 u.id IN (
                     SELECT employee_id
@@ -397,7 +397,7 @@ impl DashboardService {
         let dates = Self::validate_range(from, to)?;
 
         let active_user_ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"SELECT id FROM users WHERE is_active = TRUE ORDER BY created_at ASC"#,
+            r#"SELECT id FROM users WHERE status = 'active' ORDER BY created_at ASC"#,
         )
         .fetch_all(&self.pool)
         .await?;

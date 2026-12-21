@@ -451,7 +451,7 @@ impl AiGatewayService {
                     r#"
                     SELECT d.id, d.user_id, d.entry_date, d.content_html, d.version
                     FROM diary_entries d
-                    JOIN users u ON u.id = d.user_id AND u.is_active = TRUE
+                    JOIN users u ON u.id = d.user_id AND u.status = 'active'
                     WHERE d.entry_date BETWEEN $2 AND $3
                       AND d.status IN ('published', 'locked')
                       AND (
