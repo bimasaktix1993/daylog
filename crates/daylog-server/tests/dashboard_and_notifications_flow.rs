@@ -31,8 +31,8 @@ impl EmailSender for RecordingEmailSender {
 async fn insert_user(pool: &PgPool, nik: &str, name: &str, email: &str) -> Uuid {
     sqlx::query_scalar::<_, Uuid>(
         r#"
-        INSERT INTO users (employee_code, full_name, email, is_active)
-        VALUES ($1, $2, $3, TRUE)
+        INSERT INTO users (nik, full_name, email, status)
+        VALUES ($1, $2, $3, 'active')
         RETURNING id
         "#,
     )

@@ -229,16 +229,16 @@ async fn load_authorized_entries(
                   de.status IN ('published', 'locked')
                   AND (
                       $4
-                      OR u.branch_id = ANY($5)
-                      OR u.department_id = ANY($6)
+                      OR u.primary_branch_id = ANY($5)
+                      OR u.primary_dept_id = ANY($6)
                       OR EXISTS (
-                          SELECT 1 FROM team_members tm
+                          SELECT 1 FROM team_memberships tm
                           WHERE tm.user_id = u.id
                             AND tm.team_id = ANY($7)
                       )
                       OR (
                           $8 AND EXISTS (
-                              SELECT 1 FROM reporting_lines rl
+                              SELECT 1 FROM reporting_relationships rl
                               WHERE rl.employee_id = u.id
                                 AND rl.manager_id = $3
                                 AND (rl.effective_to IS NULL OR rl.effective_to > NOW())

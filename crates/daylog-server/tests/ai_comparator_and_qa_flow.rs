@@ -17,7 +17,7 @@ async fn seed_user(pool: &PgPool, emp_code: &str, name: &str, branch_id: Uuid) -
     let user_id = Uuid::new_v4();
     sqlx::query(
         r#"
-        INSERT INTO users (id, employee_code, full_name, email, status, branch_id)
+        INSERT INTO users (id, nik, full_name, email, status, primary_branch_id)
         VALUES ($1, $2, $3, $4, 'active', $5)
         "#,
     )

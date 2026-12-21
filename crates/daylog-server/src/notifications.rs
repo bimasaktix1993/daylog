@@ -382,7 +382,7 @@ impl NotificationService {
                 ON d.user_id = u.id AND d.entry_date = $1
             LEFT JOIN notification_preferences p
                 ON p.user_id = u.id
-            WHERE u.is_active = TRUE
+            WHERE u.status = 'active'
             "#,
         )
         .bind(target_date)
@@ -482,7 +482,7 @@ impl NotificationService {
             r#"
             SELECT d.id AS entry_id, d.user_id, COALESCE(p.email_enabled, TRUE) AS email_enabled
             FROM diary_entries d
-            JOIN users u ON u.id = d.user_id AND u.is_active = TRUE
+            JOIN users u ON u.id = d.user_id AND u.status = 'active'
             LEFT JOIN notification_preferences p ON p.user_id = d.user_id
             WHERE d.entry_date = $1
               AND d.status = 'draft'
@@ -606,7 +606,7 @@ impl NotificationService {
             r#"
             SELECT DISTINCT ur.user_id
             FROM user_roles ur
-            JOIN users u ON u.id = ur.user_id AND u.is_active = TRUE
+            JOIN users u ON u.id = ur.user_id AND u.status = 'active'
             WHERE ur.role_code = 'admin'
               AND ur.is_active = TRUE
               AND ur.revoked_at IS NULL
@@ -652,7 +652,7 @@ impl NotificationService {
             FROM notifications n
             JOIN users u ON u.id = n.user_id
             WHERE n.email_status = 'pending'
-              AND u.is_active = TRUE
+              AND u.status = 'active'
             ORDER BY n.created_at ASC
             LIMIT $1
             "#,
