@@ -6,6 +6,7 @@ pub mod collaboration;
 pub mod comparator;
 pub mod dashboard;
 pub mod diary;
+pub mod health;
 pub mod integrations_api;
 pub mod legacy_migration;
 pub mod notifications;

@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: daylog-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-daylog}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-daylog}
+      POSTGRES_DB: ${POSTGRES_DB:-daylog}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - daylog_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-daylog} -d ${POSTGRES_DB:-daylog}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  daylog_pgdata:
