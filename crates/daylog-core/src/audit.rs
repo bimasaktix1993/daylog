@@ -130,7 +130,7 @@ impl InMemoryAuditSink {
     pub fn events(&self) -> Vec<SanitizedAuditEvent> {
         self.events
             .lock()
-            .expect("in-memory audit sink mutex poisoned")
+            .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
 }

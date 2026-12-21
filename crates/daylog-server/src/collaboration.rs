@@ -427,8 +427,9 @@ impl<'a> CollaborationService<'a> {
         actor_id: Uuid,
         expires_at: i64,
     ) -> String {
-        let mut mac =
-            HmacSha256::new_from_slice(&self.signing_secret).expect("HMAC accepts key of any size");
+        let Ok(mut mac) = HmacSha256::new_from_slice(&self.signing_secret) else {
+            return String::new();
+        };
         mac.update(format!("{attachment_id}:{actor_id}:{expires_at}").as_bytes());
         hex::encode(mac.finalize().into_bytes())
     }
@@ -443,8 +444,9 @@ impl<'a> CollaborationService<'a> {
         let Ok(sig_bytes) = hex::decode(signature) else {
             return false;
         };
-        let mut mac =
-            HmacSha256::new_from_slice(&self.signing_secret).expect("HMAC accepts key of any size");
+        let Ok(mut mac) = HmacSha256::new_from_slice(&self.signing_secret) else {
+            return false;
+        };
         mac.update(format!("{attachment_id}:{actor_id}:{expires_at}").as_bytes());
         mac.verify_slice(&sig_bytes).is_ok()
     }

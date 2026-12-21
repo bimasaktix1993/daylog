@@ -61,8 +61,7 @@ fn is_secret_value_char(c: char) -> bool {
 
 fn trim_trailing_sentence_punct(s: &str) -> (&str, &str) {
     let mut end = s.len();
-    while end > 0 {
-        let last = s[..end].chars().last().unwrap();
+    while let Some(last) = s[..end].chars().next_back() {
         if matches!(last, '.' | ',' | ';' | ':' | ')') {
             end -= last.len_utf8();
         } else {
@@ -191,7 +190,9 @@ fn mask_tokens_and_secrets(input: &str) -> (String, usize, usize) {
             }
         }
 
-        let ch = rest.chars().next().unwrap();
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }

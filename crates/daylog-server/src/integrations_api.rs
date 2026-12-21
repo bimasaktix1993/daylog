@@ -232,8 +232,9 @@ fn parse_rfc3339_with_offset(
 
 /// Computes HMAC-SHA256 hex digest over `{timestamp}.{raw_body}`.
 pub fn sign_webhook_payload(secret: &str, timestamp: i64, raw_body: &[u8]) -> String {
-    let mut mac =
-        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts key of any size");
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
+        return String::new();
+    };
     mac.update(format!("{timestamp}.").as_bytes());
     mac.update(raw_body);
     hex::encode(mac.finalize().into_bytes())
@@ -258,8 +259,8 @@ pub fn verify_webhook_signature(
     let sig_bytes =
         hex::decode(provided).map_err(|_| IntegrationApiError::InvalidWebhookSignature)?;
 
-    let mut mac =
-        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts key of any size");
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes())
+        .map_err(|_| IntegrationApiError::InvalidWebhookSignature)?;
     mac.update(format!("{timestamp}.").as_bytes());
     mac.update(raw_body);
     mac.verify_slice(&sig_bytes)

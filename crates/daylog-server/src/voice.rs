@@ -178,7 +178,10 @@ async fn handle_transcribe(
 
     let today = Utc::now().date_naive();
     let remaining_after = {
-        let mut usage = service.daily_usage.lock().expect("quota mutex");
+        let mut usage = service
+            .daily_usage
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let entry = usage.entry((actor_id, today)).or_insert(0);
         if *entry + req.duration_seconds > service.config.daily_quota_seconds {
             return Err(VoiceApiError::QuotaExceeded(format!(

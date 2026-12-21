@@ -9,90 +9,24 @@ use daylog_integrations::ai_provider::{AiProviderConfig, AiVendor, HttpAiProvide
 use daylog_server::ai_phase2::{ai_phase2_router, AiPhase2Config, AiPhase2Service};
 use sqlx::PgPool;
 use tower::ServiceExt;
-use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-async fn seed_branch(pool: &PgPool, ext_id: &str, name: &str) -> Uuid {
-    sqlx::query_scalar(
-        r#"
-        INSERT INTO organizational_units (external_id, name, type)
-        VALUES ($1, $2, 'branch')
-        RETURNING id
-        "#,
-    )
-    .bind(ext_id)
-    .bind(name)
-    .fetch_one(pool)
-    .await
-    .expect("seed branch")
-}
+use uuid::Uuid;
+
+mod common;
+
+use common::{seed_branch, seed_diary_entry as seed_entry, seed_role};
 
 async fn seed_user(pool: &PgPool, emp_code: &str, name: &str, branch_id: Uuid) -> Uuid {
-    let user_id = Uuid::new_v4();
-    sqlx::query(
-        r#"
-        INSERT INTO users (id, nik, full_name, email, status, primary_branch_id)
-        VALUES ($1, $2, $3, $4, 'active', $5)
-        "#,
+    common::seed_user_in_branch(
+        pool,
+        emp_code,
+        name,
+        &format!("{emp_code}@company.co.id"),
+        branch_id,
     )
-    .bind(user_id)
-    .bind(emp_code)
-    .bind(name)
-    .bind(format!("{emp_code}@company.co.id"))
-    .bind(branch_id)
-    .execute(pool)
     .await
-    .expect("seed user");
-    user_id
-}
-
-async fn seed_role(
-    pool: &PgPool,
-    user_id: Uuid,
-    role_code: &str,
-    scope_type: &str,
-    target: Option<Uuid>,
-) {
-    sqlx::query(
-        r#"
-        INSERT INTO user_roles (id, user_id, role_code, scope_type, scope_target_id)
-        VALUES ($1, $2, $3, $4, $5)
-        "#,
-    )
-    .bind(Uuid::new_v4())
-    .bind(user_id)
-    .bind(role_code)
-    .bind(scope_type)
-    .bind(target)
-    .execute(pool)
-    .await
-    .expect("seed role");
-}
-
-async fn seed_entry(
-    pool: &PgPool,
-    owner_id: Uuid,
-    entry_date: NaiveDate,
-    status: &str,
-    content_html: &str,
-) -> Uuid {
-    let id = Uuid::new_v4();
-    sqlx::query(
-        r#"
-        INSERT INTO diary_entries (id, user_id, entry_date, status, content_html, version)
-        VALUES ($1, $2, $3, $4, $5, 1)
-        "#,
-    )
-    .bind(id)
-    .bind(owner_id)
-    .bind(entry_date)
-    .bind(status)
-    .bind(content_html)
-    .execute(pool)
-    .await
-    .expect("seed entry");
-    id
 }
 
 #[sqlx::test(migrations = "../daylog-db/migrations")]
