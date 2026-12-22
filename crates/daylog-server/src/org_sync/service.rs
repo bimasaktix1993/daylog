@@ -1,151 +1,7 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-
-use apalis::prelude::Storage;
-use apalis_sql::postgres::PostgresStorage;
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::routing::post;
-use axum::{Json, Router};
-use chrono::{DateTime, NaiveDate, Utc};
-use daylog_db::{ReportingRelationship, Team, TeamMembership};
-use daylog_integrations::nusawork::NusaworkConnector;
-use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use thiserror::Error;
-use tower_sessions_sqlx_store::PostgresStore;
-use uuid::Uuid;
-
-use crate::auth::{AuthError, AuthPolicy, AuthService};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncTriggerKind {
-    Scheduled,
-    Manual,
-}
-
-impl SyncTriggerKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Scheduled => "scheduled",
-            Self::Manual => "manual",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SyncStatus {
-    Succeeded,
-    Degraded,
-    Failed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SyncReport {
-    pub status: SyncStatus,
-    pub using_cached_data: bool,
-    pub employees_synced: i32,
-    pub employees_deactivated: i32,
-    pub leaves_synced: i32,
-    pub presences_synced: i32,
-    pub error_summary: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NusaworkSyncJob {
-    pub trigger_kind: SyncTriggerKind,
-    pub requested_by: Option<Uuid>,
-    pub requested_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize)]
-pub struct WorkCalendarDay {
-    pub id: Uuid,
-    pub calendar_date: NaiveDate,
-    pub is_holiday: bool,
-    pub is_workday: bool,
-    pub label: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Error)]
-pub enum OrgSyncError {
-    #[error("database error: {0}")]
-    Db(#[from] sqlx::Error),
-    #[error("auth error during deactivation: {0}")]
-    Auth(#[from] AuthError),
-    #[error("invalid effective date range")]
-    InvalidDateRange,
-    #[error("apalis storage error: {0}")]
-    Apalis(String),
-}
-
-pub async fn init_apalis_sync_storage(
-    pool: &PgPool,
-) -> Result<PostgresStorage<NusaworkSyncJob>, OrgSyncError> {
-    let mut migrator = PostgresStorage::migrations();
-    migrator.set_ignore_missing(true);
-    migrator
-        .run(pool)
-        .await
-        .map_err(|e| OrgSyncError::Apalis(e.to_string()))?;
-    Ok(PostgresStorage::new(pool.clone()))
-}
-
-pub async fn enqueue_nusawork_sync_job(
-    storage: &mut PostgresStorage<NusaworkSyncJob>,
-    job: NusaworkSyncJob,
-) -> Result<(), OrgSyncError> {
-    storage
-        .push(job)
-        .await
-        .map(|_| ())
-        .map_err(|e| OrgSyncError::Apalis(e.to_string()))
-}
-
-struct AdminSyncState<C> {
-    pool: PgPool,
-    session_store: PostgresStore,
-    connector: Arc<C>,
-}
-
-async fn handle_manual_sync<C: NusaworkConnector + 'static>(
-    State(state): State<Arc<AdminSyncState<C>>>,
-) -> Result<(StatusCode, Json<SyncReport>), StatusCode> {
-    let service = NusaworkSyncService::new(&state.pool, &state.session_store);
-    let report = service
-        .sync_once(state.connector.as_ref(), SyncTriggerKind::Manual)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok((StatusCode::OK, Json(report)))
-}
-
-pub fn admin_org_sync_router<C>(
-    pool: PgPool,
-    session_store: PostgresStore,
-    connector: Arc<C>,
-) -> Router
-where
-    C: NusaworkConnector + 'static,
-{
-    let state = Arc::new(AdminSyncState {
-        pool,
-        session_store,
-        connector,
-    });
-    Router::new()
-        .route(
-            "/api/admin/integrations/nusawork/sync",
-            post(handle_manual_sync::<C>),
-        )
-        .with_state(state)
-}
+use super::*;
 
 pub struct NusaworkSyncService<'a> {
-    pool: &'a PgPool,
+    pub(super) pool: &'a PgPool,
     session_store: &'a PostgresStore,
 }
 
@@ -157,7 +13,7 @@ impl<'a> NusaworkSyncService<'a> {
         }
     }
 
-    async fn upsert_unit(
+    pub(super) async fn upsert_unit(
         &self,
         unit_type: &str,
         external_id: &str,
@@ -172,7 +28,7 @@ impl<'a> NusaworkSyncService<'a> {
         Ok(id)
     }
 
-    async fn record_sync_run(
+    pub(super) async fn record_sync_run(
         &self,
         trigger: SyncTriggerKind,
         report: &SyncReport,
@@ -393,7 +249,7 @@ impl<'a> NusaworkSyncService<'a> {
 }
 
 pub struct OrgManagementService<'a> {
-    pool: &'a PgPool,
+    pub(super) pool: &'a PgPool,
 }
 
 impl<'a> OrgManagementService<'a> {
