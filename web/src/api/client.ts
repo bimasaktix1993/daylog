@@ -1,7 +1,6 @@
-import type { components } from "./schema";
+import type { ApiErrorBody, UserProfile } from "./types";
 
-export type UserProfile = components["schemas"]["UserProfile"];
-export type ApiErrorBody = components["schemas"]["ApiError"];
+export type { ApiErrorBody, UserProfile };
 
 export class ApiError extends Error {
   status: number;

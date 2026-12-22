@@ -65,9 +65,35 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Lint
+        run: npm run lint
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests
         run: npm test
       - name: Build
         run: npm run build
+
+  openapi-drift:
+    name: OpenAPI Schema Drift Check
+    runs-on: ubuntu-latest
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Export OpenAPI spec from backend
+        run: cargo run -p daylog-server --bin export_openapi -- openapi.json
+      - name: Regenerate TypeScript API schema
+        working-directory: web
+        run: |
+          npm ci
+          npm run gen:api
+      - name: Fail if OpenAPI contract drifted
+        run: git diff --exit-code openapi.json web/src/api/schema.d.ts
