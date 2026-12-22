@@ -122,21 +122,10 @@ impl ExternalIdpService {
         }
         let val = serde_json::to_value(config)
             .map_err(|e| IdentityMigrationError::InvalidInput(e.to_string()))?;
-        sqlx::query(
-            r#"
-            UPDATE installation_settings
-            SET settings_json = jsonb_set(
-                COALESCE(settings_json, '{}'::jsonb),
-                '{external_idp}',
-                $1,
-                true
-            )
-            WHERE singleton_key = TRUE
-            "#,
-        )
-        .bind(val)
-        .execute(&self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_01)
+            .bind(val)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -155,32 +144,19 @@ impl ExternalIdpService {
             ));
         }
         let mut tx = self.pool.begin().await?;
-        let user_id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO users (nik, email, full_name, status)
-            VALUES ($1, $2, $3, 'active')
-            ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, status = 'active'
-            RETURNING id
-            "#,
-        )
-        .bind(nik)
-        .bind(email.trim().to_lowercase())
-        .bind(full_name.trim())
-        .fetch_one(&mut *tx)
-        .await?;
+        let user_id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_EXTERNAL_IDP_02)
+            .bind(nik)
+            .bind(email.trim().to_lowercase())
+            .bind(full_name.trim())
+            .fetch_one(&mut *tx)
+            .await?;
 
-        sqlx::query(
-            r#"
-            INSERT INTO user_identities (user_id, provider, provider_subject, is_active)
-            VALUES ($1, $2, $3, TRUE)
-            ON CONFLICT (provider, provider_subject) DO UPDATE SET is_active = TRUE, revoked_at = NULL
-            "#,
-        )
-        .bind(user_id)
-        .bind(provider)
-        .bind(subject)
-        .execute(&mut *tx)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_03)
+            .bind(user_id)
+            .bind(provider)
+            .bind(subject)
+            .execute(&mut *tx)
+            .await?;
 
         tx.commit().await?;
         Ok(user_id)
@@ -202,11 +178,10 @@ impl ExternalIdpService {
 
         let mut tx = self.pool.begin().await?;
 
-        let existing_rows: Vec<(String, String, Uuid)> = sqlx::query_as(
-            r#"SELECT provider, provider_subject, user_id FROM user_identities WHERE is_active = TRUE"#,
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let existing_rows: Vec<(String, String, Uuid)> =
+            daylog_db::users::query_as(daylog_db::users::SQL_EXTERNAL_IDP_04)
+                .fetch_all(&mut *tx)
+                .await?;
         let existing_map: HashMap<(String, String), Uuid> = existing_rows
             .into_iter()
             .map(|(p, s, u)| ((p, s), u))
@@ -221,43 +196,24 @@ impl ExternalIdpService {
         }
 
         for entry in mappings {
-            sqlx::query(
-                r#"
-                UPDATE user_identities
-                SET is_active = FALSE, revoked_at = NOW()
-                WHERE user_id = $1 AND provider <> $2
-                "#,
-            )
-            .bind(entry.user_id)
-            .bind(&entry.target_provider)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_05)
+                .bind(entry.user_id)
+                .bind(&entry.target_provider)
+                .execute(&mut *tx)
+                .await?;
 
-            sqlx::query(
-                r#"
-                INSERT INTO user_identities (user_id, provider, provider_subject, is_active)
-                VALUES ($1, $2, $3, TRUE)
-                ON CONFLICT (provider, provider_subject) DO UPDATE
-                    SET user_id = EXCLUDED.user_id, is_active = TRUE, revoked_at = NULL
-                "#,
-            )
-            .bind(entry.user_id)
-            .bind(&entry.target_provider)
-            .bind(&entry.target_subject)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_06)
+                .bind(entry.user_id)
+                .bind(&entry.target_provider)
+                .bind(&entry.target_subject)
+                .execute(&mut *tx)
+                .await?;
         }
 
-        sqlx::query(
-            r#"
-            UPDATE installation_settings
-            SET identity_mode = $1
-            WHERE singleton_key = TRUE
-            "#,
-        )
-        .bind(target_mode)
-        .execute(&mut *tx)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_07)
+            .bind(target_mode)
+            .execute(&mut *tx)
+            .await?;
 
         tx.commit().await?;
         Ok(mappings.len())
@@ -329,11 +285,10 @@ async fn dry_run_handler(
     Json(req): Json<DryRunRequest>,
 ) -> Result<Json<DryRunReport>, IdentityMigrationError> {
     let _actor = extract_actor_id(&headers)?;
-    let rows: Vec<(String, String, Uuid)> = sqlx::query_as(
-        r#"SELECT provider, provider_subject, user_id FROM user_identities WHERE is_active = TRUE"#,
-    )
-    .fetch_all(&service.pool)
-    .await?;
+    let rows: Vec<(String, String, Uuid)> =
+        daylog_db::users::query_as(daylog_db::users::SQL_EXTERNAL_IDP_08)
+            .fetch_all(&service.pool)
+            .await?;
     let existing_map: HashMap<(String, String), Uuid> =
         rows.into_iter().map(|(p, s, u)| ((p, s), u)).collect();
     Ok(Json(dry_run_identity_migration(

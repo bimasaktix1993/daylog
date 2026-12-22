@@ -107,21 +107,9 @@ impl StandaloneAuthService {
 
     /// Switches installation to Mode 3 (`standalone`) with default `google_signup_policy = invitation_only`.
     pub async fn enable_standalone_mode(&self) -> Result<(), StandaloneAuthError> {
-        sqlx::query(
-            r#"
-            UPDATE installation_settings
-            SET identity_mode = 'standalone',
-                settings_json = jsonb_set(
-                    COALESCE(settings_json, '{}'::jsonb),
-                    '{google_signup_policy}',
-                    '"invitation_only"'::jsonb,
-                    true
-                )
-            WHERE singleton_key = TRUE
-            "#,
-        )
-        .execute(&self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_01)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -142,18 +130,12 @@ impl StandaloneAuthService {
                 "unit name is required".to_string(),
             ));
         }
-        let id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO organizational_units (type, name, parent_unit_id, status)
-            VALUES ($1, $2, $3, 'active')
-            RETURNING id
-            "#,
-        )
-        .bind(unit_type)
-        .bind(name.trim())
-        .bind(parent_unit_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_02)
+            .bind(unit_type)
+            .bind(name.trim())
+            .bind(parent_unit_id)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(id)
     }
 
@@ -185,27 +167,18 @@ impl StandaloneAuthService {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + Duration::days(7);
 
-        let id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO standalone_invitations (
-                email, full_name, role_code, branch_id, department_id,
-                supervisor_id, invited_by, token_hash, status, expires_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
-            RETURNING id
-            "#,
-        )
-        .bind(&normalized_email)
-        .bind(full_name.trim())
-        .bind(role_code.trim())
-        .bind(branch_id)
-        .bind(department_id)
-        .bind(supervisor_id)
-        .bind(invited_by)
-        .bind(&token_hash)
-        .bind(expires_at)
-        .fetch_one(&self.pool)
-        .await?;
+        let id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_03)
+            .bind(&normalized_email)
+            .bind(full_name.trim())
+            .bind(role_code.trim())
+            .bind(branch_id)
+            .bind(department_id)
+            .bind(supervisor_id)
+            .bind(invited_by)
+            .bind(&token_hash)
+            .bind(expires_at)
+            .fetch_one(&self.pool)
+            .await?;
 
         Ok((id, raw_token))
     }
@@ -220,15 +193,9 @@ impl StandaloneAuthService {
     ) -> Result<Uuid, StandaloneAuthError> {
         let normalized_email = email.trim().to_lowercase();
 
-        let settings = sqlx::query(
-            r#"
-            SELECT identity_mode, settings_json->>'google_signup_policy' AS google_signup_policy
-            FROM installation_settings
-            WHERE singleton_key = TRUE
-            "#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let settings = daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_04)
+            .fetch_one(&self.pool)
+            .await?;
 
         let mode = IdentityMode::from_db(&settings.get::<String, _>("identity_mode"));
         let policy = GoogleSignupPolicy::from_db(
@@ -239,42 +206,25 @@ impl StandaloneAuthService {
 
         let mut tx = self.pool.begin().await?;
 
-        if let Some(existing_user_id) = sqlx::query_scalar::<_, Uuid>(
-            r#"SELECT id FROM users WHERE LOWER(email) = $1 AND status = 'active'"#,
-        )
-        .bind(&normalized_email)
-        .fetch_optional(&mut *tx)
-        .await?
+        if let Some(existing_user_id) =
+            daylog_db::users::query_scalar::<_, Uuid>(daylog_db::users::SQL_STANDALONE_AUTH_05)
+                .bind(&normalized_email)
+                .fetch_optional(&mut *tx)
+                .await?
         {
-            sqlx::query(
-                r#"
-                INSERT INTO user_identities (user_id, provider, provider_subject, is_active)
-                VALUES ($1, 'google', $2, TRUE)
-                ON CONFLICT (provider, provider_subject) DO NOTHING
-                "#,
-            )
-            .bind(existing_user_id)
-            .bind(google_sub)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_06)
+                .bind(existing_user_id)
+                .bind(google_sub)
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
             return Ok(existing_user_id);
         }
 
-        let invitation = sqlx::query(
-            r#"
-            SELECT id, full_name, branch_id, department_id, supervisor_id
-            FROM standalone_invitations
-            WHERE LOWER(email) = $1
-              AND status = 'pending'
-              AND expires_at > NOW()
-            ORDER BY created_at DESC
-            LIMIT 1
-            "#,
-        )
-        .bind(&normalized_email)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let invitation = daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_07)
+            .bind(&normalized_email)
+            .fetch_optional(&mut *tx)
+            .await?;
 
         evaluate_google_signin_policy(mode, policy, invitation.is_some())?;
 
@@ -290,56 +240,35 @@ impl StandaloneAuthService {
         };
 
         let generated_nik = format!("STD-{}", &Uuid::new_v4().simple().to_string()[..8]);
-        let user_id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO users (nik, email, full_name, status, primary_branch_id, primary_dept_id)
-            VALUES ($1, $2, $3, 'active', $4, $5)
-            RETURNING id
-            "#,
-        )
-        .bind(generated_nik)
-        .bind(&normalized_email)
-        .bind(full_name)
-        .bind(branch_id)
-        .bind(dept_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let user_id: Uuid =
+            daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_08)
+                .bind(generated_nik)
+                .bind(&normalized_email)
+                .bind(full_name)
+                .bind(branch_id)
+                .bind(dept_id)
+                .fetch_one(&mut *tx)
+                .await?;
 
-        sqlx::query(
-            r#"
-            INSERT INTO user_identities (user_id, provider, provider_subject, is_active)
-            VALUES ($1, 'google', $2, TRUE)
-            "#,
-        )
-        .bind(user_id)
-        .bind(google_sub)
-        .execute(&mut *tx)
-        .await?;
-
-        if let Some(manager_id) = supervisor_id {
-            sqlx::query(
-                r#"
-                INSERT INTO reporting_relationships (employee_id, manager_id, relationship_type, source)
-                VALUES ($1, $2, 'direct', 'admin_override')
-                "#,
-            )
+        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_09)
             .bind(user_id)
-            .bind(manager_id)
+            .bind(google_sub)
             .execute(&mut *tx)
             .await?;
+
+        if let Some(manager_id) = supervisor_id {
+            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_10)
+                .bind(user_id)
+                .bind(manager_id)
+                .execute(&mut *tx)
+                .await?;
         }
 
         if let Some(invitation_id) = inv_id {
-            sqlx::query(
-                r#"
-                UPDATE standalone_invitations
-                SET status = 'accepted', accepted_at = NOW()
-                WHERE id = $1
-                "#,
-            )
-            .bind(invitation_id)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_11)
+                .bind(invitation_id)
+                .execute(&mut *tx)
+                .await?;
         }
 
         tx.commit().await?;
@@ -351,12 +280,11 @@ impl StandaloneAuthService {
         &self,
         email: &str,
     ) -> Result<Option<String>, StandaloneAuthError> {
-        let user_id: Option<Uuid> = sqlx::query_scalar(
-            r#"SELECT id FROM users WHERE LOWER(email) = $1 AND status = 'active'"#,
-        )
-        .bind(email.trim().to_lowercase())
-        .fetch_optional(&self.pool)
-        .await?;
+        let user_id: Option<Uuid> =
+            daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_12)
+                .bind(email.trim().to_lowercase())
+                .fetch_optional(&self.pool)
+                .await?;
 
         let Some(uid) = user_id else {
             return Ok(None);
@@ -366,17 +294,12 @@ impl StandaloneAuthService {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + Duration::hours(1);
 
-        sqlx::query(
-            r#"
-            INSERT INTO standalone_recovery_tokens (user_id, token_hash, expires_at)
-            VALUES ($1, $2, $3)
-            "#,
-        )
-        .bind(uid)
-        .bind(token_hash)
-        .bind(expires_at)
-        .execute(&self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_13)
+            .bind(uid)
+            .bind(token_hash)
+            .bind(expires_at)
+            .execute(&self.pool)
+            .await?;
 
         Ok(Some(raw_token))
     }

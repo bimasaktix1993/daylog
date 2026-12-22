@@ -160,16 +160,10 @@ async fn load_authorized_entries(
     to: NaiveDate,
     limit: usize,
 ) -> Result<Vec<AuthorizedEntry>, AiPhase2Error> {
-    let role_rows = sqlx::query(
-        r#"
-        SELECT role_code, scope_type, scope_target_id
-        FROM user_roles
-        WHERE user_id = $1
-        "#,
-    )
-    .bind(actor_id)
-    .fetch_all(pool)
-    .await?;
+    let role_rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_PHASE2_01)
+        .bind(actor_id)
+        .fetch_all(pool)
+        .await?;
 
     let mut has_global_read = false;
     let mut allowed_branches: HashSet<Uuid> = HashSet::new();
@@ -216,52 +210,18 @@ async fn load_authorized_entries(
     let dept_vec: Vec<Uuid> = allowed_departments.into_iter().collect();
     let team_vec: Vec<Uuid> = allowed_teams.into_iter().collect();
 
-    let rows = sqlx::query(
-        r#"
-        SELECT de.id, de.user_id, u.full_name, de.entry_date, de.content_html
-        FROM diary_entries de
-        JOIN users u ON u.id = de.user_id
-        WHERE de.entry_date >= $1
-          AND de.entry_date <= $2
-          AND (
-              de.user_id = $3
-              OR (
-                  de.status IN ('published', 'locked')
-                  AND (
-                      $4
-                      OR u.primary_branch_id = ANY($5)
-                      OR u.primary_dept_id = ANY($6)
-                      OR EXISTS (
-                          SELECT 1 FROM team_memberships tm
-                          WHERE tm.user_id = u.id
-                            AND tm.team_id = ANY($7)
-                      )
-                      OR (
-                          $8 AND EXISTS (
-                              SELECT 1 FROM reporting_relationships rl
-                              WHERE rl.employee_id = u.id
-                                AND rl.manager_id = $3
-                                AND (rl.effective_to IS NULL OR rl.effective_to > NOW())
-                          )
-                      )
-                  )
-              )
-          )
-        ORDER BY de.entry_date ASC, de.id ASC
-        LIMIT $9
-        "#,
-    )
-    .bind(from)
-    .bind(to)
-    .bind(actor_id)
-    .bind(has_global_read)
-    .bind(&branch_vec)
-    .bind(&dept_vec)
-    .bind(&team_vec)
-    .bind(is_manager)
-    .bind(limit as i64)
-    .fetch_all(pool)
-    .await?;
+    let rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_PHASE2_02)
+        .bind(from)
+        .bind(to)
+        .bind(actor_id)
+        .bind(has_global_read)
+        .bind(&branch_vec)
+        .bind(&dept_vec)
+        .bind(&team_vec)
+        .bind(is_manager)
+        .bind(limit as i64)
+        .fetch_all(pool)
+        .await?;
 
     Ok(rows
         .into_iter()

@@ -132,22 +132,11 @@ impl DashboardService {
     }
 
     async fn has_role(&self, user_id: Uuid, role_code: &str) -> Result<bool, DashboardError> {
-        let exists = sqlx::query_scalar::<_, bool>(
-            r#"
-            SELECT EXISTS(
-                SELECT 1
-                FROM user_roles
-                WHERE user_id = $1
-                  AND role_code = $2
-                  AND is_active = TRUE
-                  AND revoked_at IS NULL
-            )
-            "#,
-        )
-        .bind(user_id)
-        .bind(role_code)
-        .fetch_one(&self.pool)
-        .await?;
+        let exists = daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_DASHBOARD_01)
+            .bind(user_id)
+            .bind(role_code)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(exists)
     }
 
@@ -158,55 +147,34 @@ impl DashboardService {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<DayComplianceInput>, DashboardError> {
-        let cal_rows = sqlx::query(
-            r#"
-            SELECT calendar_date, is_holiday, is_workday
-            FROM work_calendars
-            WHERE calendar_date BETWEEN $1 AND $2
-            "#,
-        )
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        let cal_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_02)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         let mut calendar: BTreeMap<NaiveDate, (bool, bool)> = BTreeMap::new();
         for r in cal_rows {
             let d: NaiveDate = r.get("calendar_date");
             calendar.insert(d, (r.get("is_holiday"), r.get("is_workday")));
         }
 
-        let leave_rows = sqlx::query(
-            r#"
-            SELECT DISTINCT leave_date
-            FROM leave_records
-            WHERE user_id = $1
-              AND leave_date BETWEEN $2 AND $3
-              AND status = 'approved'
-            "#,
-        )
-        .bind(user_id)
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        let leave_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_03)
+            .bind(user_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         let leave_dates: BTreeSet<NaiveDate> = leave_rows
             .into_iter()
             .map(|r| r.get("leave_date"))
             .collect();
 
-        let diary_rows = sqlx::query(
-            r#"
-            SELECT entry_date, status
-            FROM diary_entries
-            WHERE user_id = $1
-              AND entry_date BETWEEN $2 AND $3
-            "#,
-        )
-        .bind(user_id)
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        let diary_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_04)
+            .bind(user_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         let mut diaries: BTreeMap<NaiveDate, DiaryStatus> = BTreeMap::new();
         for r in diary_rows {
             let d: NaiveDate = r.get("entry_date");
@@ -216,39 +184,23 @@ impl DashboardService {
             }
         }
 
-        let act_rows = sqlx::query(
-            r#"
-            SELECT DISTINCT activity_date
-            FROM activity_items
-            WHERE user_id = $1
-              AND activity_date BETWEEN $2 AND $3
-              AND is_deleted = FALSE
-            "#,
-        )
-        .bind(user_id)
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        let act_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_05)
+            .bind(user_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         let activity_dates: BTreeSet<NaiveDate> = act_rows
             .into_iter()
             .map(|r| r.get("activity_date"))
             .collect();
 
-        let unknown_rows = sqlx::query(
-            r#"
-            SELECT DISTINCT presence_date
-            FROM presence_records
-            WHERE user_id = $1
-              AND presence_date BETWEEN $2 AND $3
-              AND presence_status = 'unknown'
-            "#,
-        )
-        .bind(user_id)
-        .bind(from)
-        .bind(to)
-        .fetch_all(&self.pool)
-        .await?;
+        let unknown_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_06)
+            .bind(user_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?;
         let unknown_dates: BTreeSet<NaiveDate> = unknown_rows
             .into_iter()
             .map(|r| r.get("presence_date"))
@@ -321,34 +273,10 @@ impl DashboardService {
         let dates = Self::validate_range(from, to)?;
 
         // Scope strictly to active direct/dotted/delegated reports and shared active teams.
-        let member_rows = sqlx::query(
-            r#"
-            SELECT DISTINCT u.id, u.full_name
-            FROM users u
-            WHERE u.status = 'active'
-              AND (
-                u.id IN (
-                    SELECT employee_id
-                    FROM reporting_relationships
-                    WHERE manager_id = $1
-                      AND effective_to IS NULL
-                )
-                OR u.id IN (
-                    SELECT tm2.user_id
-                    FROM team_memberships tm1
-                    JOIN team_memberships tm2 ON tm1.team_id = tm2.team_id
-                    JOIN teams t ON t.id = tm1.team_id
-                    WHERE tm1.user_id = $1
-                      AND tm1.team_role IN ('lead', 'viewer')
-                      AND t.status = 'active'
-                )
-              )
-            ORDER BY u.full_name ASC
-            "#,
-        )
-        .bind(manager_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let member_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_07)
+            .bind(manager_id)
+            .fetch_all(&self.pool)
+            .await?;
 
         let mut all_days = Vec::new();
         let mut members = Vec::with_capacity(member_rows.len());
@@ -396,11 +324,10 @@ impl DashboardService {
         }
         let dates = Self::validate_range(from, to)?;
 
-        let active_user_ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"SELECT id FROM users WHERE status = 'active' ORDER BY created_at ASC"#,
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let active_user_ids: Vec<Uuid> =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_08)
+                .fetch_all(&self.pool)
+                .await?;
         let active_users_count = active_user_ids.len() as i64;
 
         let mut all_days = Vec::new();
@@ -410,55 +337,39 @@ impl DashboardService {
         }
         let aggregate_compliance = calculate_compliance(&all_days);
 
-        let published_or_locked_entries_count: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM diary_entries
-            WHERE entry_date BETWEEN $1 AND $2
-              AND status IN ('published', 'locked')
-            "#,
-        )
-        .bind(from)
-        .bind(to)
-        .fetch_one(&self.pool)
-        .await?;
+        let published_or_locked_entries_count: i64 =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_09)
+                .bind(from)
+                .bind(to)
+                .fetch_one(&self.pool)
+                .await?;
 
-        let draft_entries_count: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM diary_entries
-            WHERE entry_date BETWEEN $1 AND $2
-              AND status = 'draft'
-            "#,
-        )
-        .bind(from)
-        .bind(to)
-        .fetch_one(&self.pool)
-        .await?;
+        let draft_entries_count: i64 =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_10)
+                .bind(from)
+                .bind(to)
+                .fetch_one(&self.pool)
+                .await?;
 
-        let failed_events_count: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*) FROM integration_events WHERE payload_status = 'failed'"#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let failed_events_count: i64 =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_11)
+                .fetch_one(&self.pool)
+                .await?;
 
-        let queued_for_mapping_count: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*) FROM integration_events WHERE payload_status = 'queued_for_mapping'"#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let queued_for_mapping_count: i64 =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_12)
+                .fetch_one(&self.pool)
+                .await?;
 
-        let latest_nusawork_sync_status: Option<String> = sqlx::query_scalar(
-            r#"SELECT status FROM nusawork_sync_runs ORDER BY started_at DESC LIMIT 1"#,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
+        let latest_nusawork_sync_status: Option<String> =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_13)
+                .fetch_optional(&self.pool)
+                .await?;
 
-        let degraded_sync_runs_count: i64 = sqlx::query_scalar(
-            r#"SELECT COUNT(*) FROM nusawork_sync_runs WHERE status IN ('degraded', 'failed')"#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let degraded_sync_runs_count: i64 =
+            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_14)
+                .fetch_one(&self.pool)
+                .await?;
 
         Ok(AdminDashboardResponse {
             from,

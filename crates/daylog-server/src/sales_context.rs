@@ -183,7 +183,7 @@ impl<'a> SalesContextService<'a> {
 
     async fn load_subject(&self, user_id: Uuid) -> Result<Subject, SalesContextError> {
         let status_str: Option<String> =
-            sqlx::query_scalar("SELECT status FROM users WHERE id = $1")
+            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_01)
                 .bind(user_id)
                 .fetch_optional(self.pool)
                 .await?;
@@ -196,16 +196,11 @@ impl<'a> SalesContextService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
-            r#"
-            SELECT role_code, scope_type, scope_target_id
-            FROM user_roles
-            WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let role_rows: Vec<(String, String, Option<Uuid>)> =
+            daylog_db::integrations::query_as(daylog_db::integrations::SQL_SALES_CONTEXT_02)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -217,20 +212,14 @@ impl<'a> SalesContextService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let team_ids: Vec<Uuid> =
+            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_03)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
 
-        let edge_rows = sqlx::query_as::<_, ReportingEdgeRow>(
-            "SELECT employee_id, manager_id, effective_from, effective_to FROM reporting_relationships",
+        let edge_rows = daylog_db::integrations::query_as::<_, ReportingEdgeRow>(
+            daylog_db::integrations::SQL_SALES_CONTEXT_04,
         )
         .fetch_all(self.pool)
         .await?;
@@ -300,30 +289,19 @@ impl<'a> SalesContextService<'a> {
             .checked_add_days(Days::new(days as u64))
             .unwrap_or(reference_date);
 
-        let target_user = sqlx::query_as::<_, SalesUserRow>(
-            r#"
-            SELECT id, nik, primary_branch_id, primary_dept_id
-            FROM users
-            WHERE nik = $1 AND status = 'active'
-            LIMIT 1
-            "#,
+        let target_user = daylog_db::integrations::query_as::<_, SalesUserRow>(
+            daylog_db::integrations::SQL_SALES_CONTEXT_05,
         )
         .bind(nik)
         .fetch_optional(self.pool)
         .await?
         .ok_or(SalesContextError::NotFound)?;
 
-        let owner_teams: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            "#,
-        )
-        .bind(target_user.id)
-        .fetch_all(self.pool)
-        .await?;
+        let owner_teams: Vec<Uuid> =
+            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_06)
+                .bind(target_user.id)
+                .fetch_all(self.pool)
+                .await?;
 
         let subject = self.load_subject(actor_id).await?;
         let resource = DiaryResource {
@@ -339,18 +317,8 @@ impl<'a> SalesContextService<'a> {
             &ResourceTarget::Diary(resource),
         )?;
 
-        let local_rows = sqlx::query_as::<_, LocalActivityRow>(
-            r#"
-            SELECT
-                external_id, activity_type, title, description,
-                activity_date, activity_timestamp, source_url, status, metadata
-            FROM activity_items
-            WHERE user_id = $1
-              AND is_deleted = FALSE
-              AND activity_date >= $2
-              AND activity_date <= $3
-            ORDER BY activity_timestamp ASC
-            "#,
+        let local_rows = daylog_db::integrations::query_as::<_, LocalActivityRow>(
+            daylog_db::integrations::SQL_SALES_CONTEXT_07,
         )
         .bind(target_user.id)
         .bind(reference_date)

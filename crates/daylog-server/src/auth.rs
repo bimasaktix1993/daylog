@@ -152,17 +152,11 @@ impl<'a> AuthService<'a> {
             .ok_or_else(|| AuthError::Session("session missing ID after save".to_string()))?
             .to_string();
 
-        sqlx::query(
-            r#"
-            INSERT INTO user_sessions (session_id, user_id)
-            VALUES ($1, $2)
-            ON CONFLICT (session_id) DO UPDATE SET user_id = EXCLUDED.user_id
-            "#,
-        )
-        .bind(sid)
-        .bind(user_id)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_01)
+            .bind(sid)
+            .bind(user_id)
+            .execute(self.pool)
+            .await?;
 
         Ok(())
     }
@@ -218,20 +212,11 @@ impl<'a> AuthService<'a> {
                 return Err(AuthError::AccountInactive);
             }
 
-            let has_revoked_google: bool = sqlx::query_scalar(
-                r#"
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM user_identities
-                    WHERE user_id = $1
-                      AND provider = 'google'
-                      AND (is_active = FALSE OR revoked_at IS NOT NULL)
-                )
-                "#,
-            )
-            .bind(provisioned.id)
-            .fetch_one(self.pool)
-            .await?;
+            let has_revoked_google: bool =
+                daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_02)
+                    .bind(provisioned.id)
+                    .fetch_one(self.pool)
+                    .await?;
 
             if has_revoked_google {
                 return Err(AuthError::IdentityRevoked);
@@ -269,45 +254,22 @@ impl<'a> AuthService<'a> {
         plain_password: &str,
     ) -> Result<(), AuthError> {
         let hash = hash_password(plain_password)?;
-        sqlx::query(
-            r#"
-            INSERT INTO user_identities (
-                user_id,
-                provider,
-                provider_subject,
-                password_hash,
-                is_active
-            )
-            VALUES ($1, 'local', $2, $3, TRUE)
-            ON CONFLICT (provider, provider_subject) DO UPDATE SET
-                password_hash = EXCLUDED.password_hash,
-                is_active = TRUE,
-                revoked_at = NULL
-            "#,
-        )
-        .bind(user_id)
-        .bind(nik)
-        .bind(hash)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_03)
+            .bind(user_id)
+            .bind(nik)
+            .bind(hash)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
     async fn is_locked_out(&self, identifier: &str) -> Result<bool, AuthError> {
         let cutoff = Utc::now() - self.policy.lockout_duration;
-        let failed_count: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM login_attempts
-            WHERE identifier = $1
-              AND succeeded = FALSE
-              AND attempted_at >= $2
-            "#,
-        )
-        .bind(identifier)
-        .bind(cutoff)
-        .fetch_one(self.pool)
-        .await?;
+        let failed_count: i64 = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_04)
+            .bind(identifier)
+            .bind(cutoff)
+            .fetch_one(self.pool)
+            .await?;
         Ok(failed_count >= self.policy.max_failed_attempts)
     }
 
@@ -316,7 +278,7 @@ impl<'a> AuthService<'a> {
         identifier: &str,
         succeeded: bool,
     ) -> Result<(), AuthError> {
-        sqlx::query("INSERT INTO login_attempts (identifier, succeeded) VALUES ($1, $2)")
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_05)
             .bind(identifier)
             .bind(succeeded)
             .execute(self.pool)
@@ -325,7 +287,7 @@ impl<'a> AuthService<'a> {
     }
 
     async fn clear_failed_attempts(&self, identifier: &str) -> Result<(), AuthError> {
-        sqlx::query("DELETE FROM login_attempts WHERE identifier = $1 AND succeeded = FALSE")
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_06)
             .bind(identifier)
             .execute(self.pool)
             .await?;
@@ -357,16 +319,11 @@ impl<'a> AuthService<'a> {
             return Err(AuthError::AccountInactive);
         }
 
-        let row: Option<(Option<String>, bool, Option<String>)> = sqlx::query_as(
-            r#"
-            SELECT password_hash, mfa_enabled, totp_secret
-            FROM user_identities
-            WHERE user_id = $1 AND provider = 'local' AND is_active = TRUE
-            "#,
-        )
-        .bind(user.id)
-        .fetch_optional(self.pool)
-        .await?;
+        let row: Option<(Option<String>, bool, Option<String>)> =
+            daylog_db::users::query_as(daylog_db::users::SQL_AUTH_07)
+                .bind(user.id)
+                .fetch_optional(self.pool)
+                .await?;
 
         let Some((Some(password_hash), mfa_enabled, totp_secret)) = row else {
             self.record_login_attempt(nik, false).await?;
@@ -400,17 +357,11 @@ impl<'a> AuthService<'a> {
         user_id: Uuid,
         secret_base32: &str,
     ) -> Result<(), AuthError> {
-        sqlx::query(
-            r#"
-            UPDATE user_identities
-            SET mfa_enabled = TRUE, totp_secret = $2
-            WHERE user_id = $1 AND provider = 'local' AND is_active = TRUE
-            "#,
-        )
-        .bind(user_id)
-        .bind(secret_base32)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_08)
+            .bind(user_id)
+            .bind(secret_base32)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -419,17 +370,12 @@ impl<'a> AuthService<'a> {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + self.policy.reset_token_ttl;
 
-        sqlx::query(
-            r#"
-            INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
-            VALUES ($1, $2, $3)
-            "#,
-        )
-        .bind(user_id)
-        .bind(token_hash)
-        .bind(expires_at)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_09)
+            .bind(user_id)
+            .bind(token_hash)
+            .bind(expires_at)
+            .execute(self.pool)
+            .await?;
 
         Ok(raw_token)
     }
@@ -440,19 +386,10 @@ impl<'a> AuthService<'a> {
         new_password: &str,
     ) -> Result<(), AuthError> {
         let token_hash = sha256_hex(raw_token);
-        let user_id: Option<Uuid> = sqlx::query_scalar(
-            r#"
-            UPDATE password_reset_tokens
-            SET used_at = NOW()
-            WHERE token_hash = $1
-              AND used_at IS NULL
-              AND expires_at > NOW()
-            RETURNING user_id
-            "#,
-        )
-        .bind(token_hash)
-        .fetch_optional(self.pool)
-        .await?;
+        let user_id: Option<Uuid> = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_10)
+            .bind(token_hash)
+            .fetch_optional(self.pool)
+            .await?;
 
         let user_id = user_id.ok_or(AuthError::InvalidResetToken)?;
         let users = UserRepository::new(self.pool);
@@ -472,39 +409,27 @@ impl<'a> AuthService<'a> {
     }
 
     pub async fn unlink_identity(&self, user_id: Uuid, provider: &str) -> Result<(), AuthError> {
-        let active_count: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM user_identities
-            WHERE user_id = $1 AND is_active = TRUE
-            "#,
-        )
-        .bind(user_id)
-        .fetch_one(self.pool)
-        .await?;
+        let active_count: i64 = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_11)
+            .bind(user_id)
+            .fetch_one(self.pool)
+            .await?;
 
         if active_count <= 1 {
             return Err(AuthError::CannotRemoveLastLoginMethod);
         }
 
-        sqlx::query(
-            r#"
-            UPDATE user_identities
-            SET is_active = FALSE, revoked_at = NOW()
-            WHERE user_id = $1 AND provider = $2 AND is_active = TRUE
-            "#,
-        )
-        .bind(user_id)
-        .bind(provider)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_12)
+            .bind(user_id)
+            .bind(provider)
+            .execute(self.pool)
+            .await?;
 
         Ok(())
     }
 
     pub async fn revoke_all_user_sessions(&self, user_id: Uuid) -> Result<u64, AuthError> {
         let session_ids: Vec<String> =
-            sqlx::query_scalar("SELECT session_id FROM user_sessions WHERE user_id = $1")
+            daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_13)
                 .bind(user_id)
                 .fetch_all(self.pool)
                 .await?;
@@ -520,7 +445,7 @@ impl<'a> AuthService<'a> {
             revoked += 1;
         }
 
-        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_14)
             .bind(user_id)
             .execute(self.pool)
             .await?;
@@ -529,31 +454,24 @@ impl<'a> AuthService<'a> {
     }
 
     pub async fn deactivate_user(&self, user_id: Uuid) -> Result<u64, AuthError> {
-        sqlx::query("UPDATE users SET status = 'inactive' WHERE id = $1")
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_15)
             .bind(user_id)
             .execute(self.pool)
             .await?;
 
-        sqlx::query(
-            r#"
-            UPDATE user_identities
-            SET is_active = FALSE, revoked_at = NOW()
-            WHERE user_id = $1 AND is_active = TRUE
-            "#,
-        )
-        .bind(user_id)
-        .execute(self.pool)
-        .await?;
+        daylog_db::users::query(daylog_db::users::SQL_AUTH_16)
+            .bind(user_id)
+            .execute(self.pool)
+            .await?;
 
         self.revoke_all_user_sessions(user_id).await
     }
 
     pub async fn is_session_active(&self, session_id: &str) -> Result<bool, AuthError> {
-        let tracked: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM user_sessions WHERE session_id = $1)")
-                .bind(session_id)
-                .fetch_one(self.pool)
-                .await?;
+        let tracked: bool = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_17)
+            .bind(session_id)
+            .fetch_one(self.pool)
+            .await?;
 
         if !tracked {
             return Ok(false);

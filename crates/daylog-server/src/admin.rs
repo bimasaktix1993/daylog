@@ -167,40 +167,19 @@ impl AdminService {
     ) -> Result<bool, AdminError> {
         let exists = match scope_type {
             Some(scope) => {
-                sqlx::query_scalar::<_, bool>(
-                    r#"
-                    SELECT EXISTS(
-                        SELECT 1 FROM user_roles
-                        WHERE user_id = $1
-                          AND role_code = $2
-                          AND scope_type = $3
-                          AND is_active = TRUE
-                          AND revoked_at IS NULL
-                    )
-                    "#,
-                )
-                .bind(user_id)
-                .bind(role_code)
-                .bind(scope)
-                .fetch_one(&self.pool)
-                .await?
+                daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_ADMIN_01)
+                    .bind(user_id)
+                    .bind(role_code)
+                    .bind(scope)
+                    .fetch_one(&self.pool)
+                    .await?
             }
             None => {
-                sqlx::query_scalar::<_, bool>(
-                    r#"
-                    SELECT EXISTS(
-                        SELECT 1 FROM user_roles
-                        WHERE user_id = $1
-                          AND role_code = $2
-                          AND is_active = TRUE
-                          AND revoked_at IS NULL
-                    )
-                    "#,
-                )
-                .bind(user_id)
-                .bind(role_code)
-                .fetch_one(&self.pool)
-                .await?
+                daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_ADMIN_02)
+                    .bind(user_id)
+                    .bind(role_code)
+                    .fetch_one(&self.pool)
+                    .await?
             }
         };
         Ok(exists)
@@ -222,22 +201,15 @@ impl AdminService {
         entity_id: Option<Uuid>,
         metadata: Value,
     ) -> Result<(), AdminError> {
-        sqlx::query(
-            r#"
-            INSERT INTO audit_logs (
-                actor_user_id, category, action, entity_type, entity_id, metadata
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
-        )
-        .bind(actor_id)
-        .bind(category.as_db_str())
-        .bind(action)
-        .bind(entity_type)
-        .bind(entity_id)
-        .bind(metadata)
-        .execute(&self.pool)
-        .await?;
+        daylog_db::org::query(daylog_db::org::SQL_ADMIN_03)
+            .bind(actor_id)
+            .bind(category.as_db_str())
+            .bind(action)
+            .bind(entity_type)
+            .bind(entity_id)
+            .bind(metadata)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -246,19 +218,12 @@ impl AdminService {
         actor_id: Uuid,
     ) -> Result<InstallationSettingsDto, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let row = sqlx::query(
-            r#"
-            SELECT organization_name, default_timezone, identity_mode, google_sso_enabled,
-                   google_allowed_domains, local_auth_enabled, edit_lock_hours_after_day_end,
-                   work_days, diary_retention_days, audit_log_retention_days,
-                   ai_daily_quota_per_user, settings_json
-            FROM installation_settings
-            WHERE singleton_key = TRUE
-            "#,
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| AdminError::NotFound("installation_settings not initialized".to_string()))?;
+        let row = daylog_db::org::query(daylog_db::org::SQL_ADMIN_04)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| {
+                AdminError::NotFound("installation_settings not initialized".to_string())
+            })?;
 
         Ok(InstallationSettingsDto {
             organization_name: row.get("organization_name"),
@@ -320,45 +285,21 @@ impl AdminService {
             ));
         }
 
-        let settings_id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO installation_settings (
-                singleton_key, organization_name, default_timezone, identity_mode,
-                google_sso_enabled, google_allowed_domains, local_auth_enabled,
-                edit_lock_hours_after_day_end, work_days, diary_retention_days,
-                audit_log_retention_days, ai_daily_quota_per_user, settings_json
-            )
-            VALUES (TRUE, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-            ON CONFLICT (singleton_key) DO UPDATE SET
-                organization_name = EXCLUDED.organization_name,
-                default_timezone = EXCLUDED.default_timezone,
-                identity_mode = EXCLUDED.identity_mode,
-                google_sso_enabled = EXCLUDED.google_sso_enabled,
-                google_allowed_domains = EXCLUDED.google_allowed_domains,
-                local_auth_enabled = EXCLUDED.local_auth_enabled,
-                edit_lock_hours_after_day_end = EXCLUDED.edit_lock_hours_after_day_end,
-                work_days = EXCLUDED.work_days,
-                diary_retention_days = EXCLUDED.diary_retention_days,
-                audit_log_retention_days = EXCLUDED.audit_log_retention_days,
-                ai_daily_quota_per_user = EXCLUDED.ai_daily_quota_per_user,
-                settings_json = EXCLUDED.settings_json
-            RETURNING id
-            "#,
-        )
-        .bind(&req.organization_name)
-        .bind(&req.default_timezone)
-        .bind(&req.identity_mode)
-        .bind(req.google_sso_enabled)
-        .bind(&req.google_allowed_domains)
-        .bind(req.local_auth_enabled)
-        .bind(req.edit_lock_hours_after_day_end)
-        .bind(&req.work_days)
-        .bind(req.diary_retention_days)
-        .bind(req.audit_log_retention_days)
-        .bind(req.ai_daily_quota_per_user)
-        .bind(&req.settings_json)
-        .fetch_one(&self.pool)
-        .await?;
+        let settings_id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_05)
+            .bind(&req.organization_name)
+            .bind(&req.default_timezone)
+            .bind(&req.identity_mode)
+            .bind(req.google_sso_enabled)
+            .bind(&req.google_allowed_domains)
+            .bind(req.local_auth_enabled)
+            .bind(req.edit_lock_hours_after_day_end)
+            .bind(&req.work_days)
+            .bind(req.diary_retention_days)
+            .bind(req.audit_log_retention_days)
+            .bind(req.ai_daily_quota_per_user)
+            .bind(&req.settings_json)
+            .fetch_one(&self.pool)
+            .await?;
 
         self.write_audit(
             actor_id,
@@ -386,23 +327,13 @@ impl AdminService {
         req: UpdateCalendarDayRequest,
     ) -> Result<Uuid, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO work_calendars (calendar_date, is_holiday, is_workday, label)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (calendar_date) DO UPDATE SET
-                is_holiday = EXCLUDED.is_holiday,
-                is_workday = EXCLUDED.is_workday,
-                label = EXCLUDED.label
-            RETURNING id
-            "#,
-        )
-        .bind(req.calendar_date)
-        .bind(req.is_holiday)
-        .bind(req.is_workday)
-        .bind(&req.label)
-        .fetch_one(&self.pool)
-        .await?;
+        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_06)
+            .bind(req.calendar_date)
+            .bind(req.is_holiday)
+            .bind(req.is_workday)
+            .bind(&req.label)
+            .fetch_one(&self.pool)
+            .await?;
 
         self.write_audit(
             actor_id,
@@ -441,23 +372,14 @@ impl AdminService {
             return Err(AdminError::InvalidInput("invalid scope_type".to_string()));
         }
 
-        let id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO user_roles (user_id, role_code, scope_type, scope_target_id, is_active)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (user_id, role_code, scope_type, scope_target_id) DO UPDATE SET
-                is_active = EXCLUDED.is_active,
-                revoked_at = CASE WHEN EXCLUDED.is_active THEN NULL ELSE NOW() END
-            RETURNING id
-            "#,
-        )
-        .bind(req.user_id)
-        .bind(&req.role_code)
-        .bind(&req.scope_type)
-        .bind(req.scope_target_id)
-        .bind(req.is_active)
-        .fetch_one(&self.pool)
-        .await?;
+        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_07)
+            .bind(req.user_id)
+            .bind(&req.role_code)
+            .bind(&req.scope_type)
+            .bind(req.scope_target_id)
+            .bind(req.is_active)
+            .fetch_one(&self.pool)
+            .await?;
 
         self.write_audit(
             actor_id,
@@ -483,15 +405,9 @@ impl AdminService {
         actor_id: Uuid,
     ) -> Result<Vec<IntegrationSourceSummary>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = sqlx::query(
-            r#"
-            SELECT id, name, source_type, is_active, created_at
-            FROM integration_sources
-            ORDER BY name ASC
-            "#,
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_08)
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -512,13 +428,12 @@ impl AdminService {
         is_active: bool,
     ) -> Result<(), AdminError> {
         self.ensure_admin(actor_id).await?;
-        let affected =
-            sqlx::query(r#"UPDATE integration_sources SET is_active = $2 WHERE id = $1"#)
-                .bind(source_id)
-                .bind(is_active)
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
+        let affected = daylog_db::org::query(daylog_db::org::SQL_ADMIN_09)
+            .bind(source_id)
+            .bind(is_active)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
         if affected == 0 {
             return Err(AdminError::NotFound(
                 "integration source not found".to_string(),
@@ -544,17 +459,10 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<DiaryVersionLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = sqlx::query(
-            r#"
-            SELECT id, diary_entry_id, version_number, edited_by, edit_reason, created_at
-            FROM diary_entry_versions
-            ORDER BY created_at DESC
-            LIMIT $1
-            "#,
-        )
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_10)
+            .bind(limit.clamp(1, 200))
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -577,19 +485,11 @@ impl AdminService {
     ) -> Result<Vec<AuditLogEntryDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
         let cats: Vec<String> = categories.iter().map(|s| (*s).to_string()).collect();
-        let rows = sqlx::query(
-            r#"
-            SELECT id, actor_user_id, category, action, entity_type, entity_id, metadata, created_at
-            FROM audit_logs
-            WHERE category = ANY($1)
-            ORDER BY created_at DESC
-            LIMIT $2
-            "#,
-        )
-        .bind(&cats)
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_11)
+            .bind(&cats)
+            .bind(limit.clamp(1, 200))
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -633,18 +533,10 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<IntegrationEventLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = sqlx::query(
-            r#"
-            SELECT id, batch_id, integration_source_id, external_id, event_type,
-                   payload_status, error_message, retry_count, created_at
-            FROM integration_events
-            ORDER BY created_at DESC
-            LIMIT $1
-            "#,
-        )
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_12)
+            .bind(limit.clamp(1, 200))
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -679,18 +571,10 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<AiUsageLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = sqlx::query(
-            r#"
-            SELECT id, user_id, feature, provider, model, prompt_tokens,
-                   completion_tokens, redaction_count, status, created_at
-            FROM ai_generations
-            ORDER BY created_at DESC
-            LIMIT $1
-            "#,
-        )
-        .bind(limit.clamp(1, 200))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_13)
+            .bind(limit.clamp(1, 200))
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -726,13 +610,11 @@ impl AdminService {
             ));
         }
 
-        let html: String = sqlx::query_scalar(
-            r#"SELECT content_html FROM diary_entries WHERE id = $1 AND status IN ('published', 'locked')"#,
-        )
-        .bind(diary_entry_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| AdminError::NotFound("diary entry not found".to_string()))?;
+        let html: String = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_14)
+            .bind(diary_entry_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AdminError::NotFound("diary entry not found".to_string()))?;
 
         self.write_audit(
             actor_id,
