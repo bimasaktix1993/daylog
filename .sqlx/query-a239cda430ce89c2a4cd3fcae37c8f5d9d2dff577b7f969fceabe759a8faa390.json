@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO diary_entry_versions (\n                diary_entry_id,\n                version_number,\n                content_snapshot,\n                content_json_snapshot,\n                edited_by,\n                edit_reason\n            )\n            VALUES ($1, $2, $3, $4, $5, $6)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Jsonb",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a239cda430ce89c2a4cd3fcae37c8f5d9d2dff577b7f969fceabe759a8faa390"
+}

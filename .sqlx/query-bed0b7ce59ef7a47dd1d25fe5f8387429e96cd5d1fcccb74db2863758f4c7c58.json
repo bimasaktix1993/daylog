@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO audit_logs (actor_user_id, category, action, entity_type, entity_id, metadata)\n            VALUES ($1, 'mcp', $2, $3, $4, $5)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bed0b7ce59ef7a47dd1d25fe5f8387429e96cd5d1fcccb74db2863758f4c7c58"
+}

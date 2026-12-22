@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE diary_entries\n            SET status = 'locked',\n                locked_at = $1,\n                version = version + 1\n            WHERE status = 'published'\n              AND entry_date <= $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "de014aa21df87812e9698ec21b09b8775011de81c8b9e3dcbb422f3be75ce1bf"
+}
