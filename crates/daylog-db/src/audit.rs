@@ -26,15 +26,21 @@ impl AuditRepository {
         entity_id: Option<Uuid>,
         metadata: serde_json::Value,
     ) -> Result<Uuid, sqlx::Error> {
-        sqlx::query_scalar(SQL_INSERT_AUDIT_LOG)
-            .bind(actor_user_id)
-            .bind(category)
-            .bind(action)
-            .bind(entity_type)
-            .bind(entity_id)
-            .bind(metadata)
-            .fetch_one(&self.pool)
-            .await
+        sqlx::query_scalar!(
+            r#"
+            INSERT INTO audit_logs (actor_user_id, category, action, entity_type, entity_id, metadata)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id
+            "#,
+            actor_user_id,
+            category,
+            action,
+            entity_type,
+            entity_id,
+            metadata,
+        )
+        .fetch_one(&self.pool)
+        .await
     }
 }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM diary_entries WHERE id = $1 AND user_id = $2 AND status = 'draft'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b958b23ee447168a4f5b88593ca940f6f17f556f2e9a80c86ebb39420d75b02b"
+}

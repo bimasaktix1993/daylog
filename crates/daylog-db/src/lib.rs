@@ -226,7 +226,8 @@ impl<'a> InstallationSettingsRepository<'a> {
     }
 
     pub async fn get(&self) -> DbResult<Option<InstallationSettings>> {
-        let row = sqlx::query_as::<_, InstallationSettings>(
+        let row = sqlx::query_as!(
+            InstallationSettings,
             r#"
             SELECT
                 id,
@@ -242,8 +243,8 @@ impl<'a> InstallationSettingsRepository<'a> {
                 audit_log_retention_days,
                 ai_daily_quota_per_user,
                 settings_json,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             FROM installation_settings
             WHERE singleton_key = TRUE
             "#,
@@ -258,7 +259,8 @@ impl<'a> InstallationSettingsRepository<'a> {
         &self,
         input: UpsertInstallationSettings,
     ) -> DbResult<InstallationSettings> {
-        let row = sqlx::query_as::<_, InstallationSettings>(
+        let row = sqlx::query_as!(
+            InstallationSettings,
             r#"
             INSERT INTO installation_settings (
                 singleton_key,
@@ -303,22 +305,22 @@ impl<'a> InstallationSettingsRepository<'a> {
                 audit_log_retention_days,
                 ai_daily_quota_per_user,
                 settings_json,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.organization_name,
+            input.default_timezone,
+            input.identity_mode,
+            input.google_sso_enabled,
+            &input.google_allowed_domains,
+            input.local_auth_enabled,
+            input.edit_lock_hours_after_day_end,
+            &input.work_days,
+            input.diary_retention_days,
+            input.audit_log_retention_days,
+            input.ai_daily_quota_per_user,
+            input.settings_json,
         )
-        .bind(input.organization_name)
-        .bind(input.default_timezone)
-        .bind(input.identity_mode)
-        .bind(input.google_sso_enabled)
-        .bind(input.google_allowed_domains)
-        .bind(input.local_auth_enabled)
-        .bind(input.edit_lock_hours_after_day_end)
-        .bind(input.work_days)
-        .bind(input.diary_retention_days)
-        .bind(input.audit_log_retention_days)
-        .bind(input.ai_daily_quota_per_user)
-        .bind(input.settings_json)
         .fetch_one(self.pool)
         .await?;
 
@@ -336,7 +338,8 @@ impl<'a> UserRepository<'a> {
     }
 
     pub async fn create(&self, input: CreateUser) -> DbResult<User> {
-        let row = sqlx::query_as::<_, User>(
+        let row = sqlx::query_as!(
+            User,
             r#"
             INSERT INTO users (
                 nik,
@@ -358,17 +361,17 @@ impl<'a> UserRepository<'a> {
                 timezone,
                 primary_branch_id,
                 primary_dept_id,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.nik,
+            input.email,
+            input.full_name,
+            input.job_title,
+            input.timezone,
+            input.primary_branch_id,
+            input.primary_dept_id,
         )
-        .bind(input.nik)
-        .bind(input.email)
-        .bind(input.full_name)
-        .bind(input.job_title)
-        .bind(input.timezone)
-        .bind(input.primary_branch_id)
-        .bind(input.primary_dept_id)
         .fetch_one(self.pool)
         .await?;
 
@@ -376,7 +379,8 @@ impl<'a> UserRepository<'a> {
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> DbResult<Option<User>> {
-        let row = sqlx::query_as::<_, User>(
+        let row = sqlx::query_as!(
+            User,
             r#"
             SELECT
                 id,
@@ -388,13 +392,13 @@ impl<'a> UserRepository<'a> {
                 timezone,
                 primary_branch_id,
                 primary_dept_id,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             FROM users
             WHERE id = $1
             "#,
+            id,
         )
-        .bind(id)
         .fetch_optional(self.pool)
         .await?;
 
@@ -402,7 +406,8 @@ impl<'a> UserRepository<'a> {
     }
 
     pub async fn find_by_nik(&self, nik: &str) -> DbResult<Option<User>> {
-        let row = sqlx::query_as::<_, User>(
+        let row = sqlx::query_as!(
+            User,
             r#"
             SELECT
                 id,
@@ -414,13 +419,13 @@ impl<'a> UserRepository<'a> {
                 timezone,
                 primary_branch_id,
                 primary_dept_id,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             FROM users
             WHERE nik = $1
             "#,
+            nik,
         )
-        .bind(nik)
         .fetch_optional(self.pool)
         .await?;
 
@@ -428,7 +433,8 @@ impl<'a> UserRepository<'a> {
     }
 
     pub async fn find_by_email(&self, email: &str) -> DbResult<Option<User>> {
-        let row = sqlx::query_as::<_, User>(
+        let row = sqlx::query_as!(
+            User,
             r#"
             SELECT
                 id,
@@ -440,13 +446,13 @@ impl<'a> UserRepository<'a> {
                 timezone,
                 primary_branch_id,
                 primary_dept_id,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             FROM users
             WHERE email = $1
             "#,
+            email,
         )
-        .bind(email)
         .fetch_optional(self.pool)
         .await?;
 
@@ -464,7 +470,8 @@ impl<'a> UserIdentityRepository<'a> {
     }
 
     pub async fn create(&self, input: CreateUserIdentity) -> DbResult<UserIdentity> {
-        let row = sqlx::query_as::<_, UserIdentity>(
+        let row = sqlx::query_as!(
+            UserIdentity,
             r#"
             INSERT INTO user_identities (
                 user_id,
@@ -482,16 +489,16 @@ impl<'a> UserIdentityRepository<'a> {
                 password_hash,
                 mfa_enabled,
                 is_active,
-                revoked_at,
-                created_at,
-                updated_at
+                revoked_at as "revoked_at?: DateTime<Utc>",
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.user_id,
+            input.provider,
+            input.provider_subject,
+            input.password_hash,
+            input.mfa_enabled,
         )
-        .bind(input.user_id)
-        .bind(input.provider)
-        .bind(input.provider_subject)
-        .bind(input.password_hash)
-        .bind(input.mfa_enabled)
         .fetch_one(self.pool)
         .await?;
 
@@ -503,7 +510,8 @@ impl<'a> UserIdentityRepository<'a> {
         provider: &str,
         provider_subject: &str,
     ) -> DbResult<Option<UserIdentity>> {
-        let row = sqlx::query_as::<_, UserIdentity>(
+        let row = sqlx::query_as!(
+            UserIdentity,
             r#"
             SELECT
                 id,
@@ -513,15 +521,15 @@ impl<'a> UserIdentityRepository<'a> {
                 password_hash,
                 mfa_enabled,
                 is_active,
-                revoked_at,
-                created_at,
-                updated_at
+                revoked_at as "revoked_at?: DateTime<Utc>",
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             FROM user_identities
             WHERE provider = $1 AND provider_subject = $2
             "#,
+            provider,
+            provider_subject,
         )
-        .bind(provider)
-        .bind(provider_subject)
         .fetch_optional(self.pool)
         .await?;
 
@@ -539,7 +547,8 @@ impl<'a> OrganizationalUnitRepository<'a> {
     }
 
     pub async fn create(&self, input: CreateOrganizationalUnit) -> DbResult<OrganizationalUnit> {
-        let row = sqlx::query_as::<_, OrganizationalUnit>(
+        let row = sqlx::query_as!(
+            OrganizationalUnit,
             r#"
             INSERT INTO organizational_units (
                 external_id,
@@ -551,18 +560,18 @@ impl<'a> OrganizationalUnitRepository<'a> {
             RETURNING
                 id,
                 external_id,
-                type,
+                type as unit_type,
                 name,
                 parent_unit_id,
                 status,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.external_id,
+            input.unit_type,
+            input.name,
+            input.parent_unit_id,
         )
-        .bind(input.external_id)
-        .bind(input.unit_type)
-        .bind(input.name)
-        .bind(input.parent_unit_id)
         .fetch_one(self.pool)
         .await?;
 
@@ -580,7 +589,8 @@ impl<'a> TeamRepository<'a> {
     }
 
     pub async fn create(&self, input: CreateTeam) -> DbResult<Team> {
-        let row = sqlx::query_as::<_, Team>(
+        let row = sqlx::query_as!(
+            Team,
             r#"
             INSERT INTO teams (name, slug, description)
             VALUES ($1, $2, $3)
@@ -590,13 +600,13 @@ impl<'a> TeamRepository<'a> {
                 slug,
                 description,
                 status,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.name,
+            input.slug,
+            input.description,
         )
-        .bind(input.name)
-        .bind(input.slug)
-        .bind(input.description)
         .fetch_one(self.pool)
         .await?;
 
@@ -609,7 +619,8 @@ impl<'a> TeamRepository<'a> {
         user_id: Uuid,
         team_role: &str,
     ) -> DbResult<TeamMembership> {
-        let row = sqlx::query_as::<_, TeamMembership>(
+        let row = sqlx::query_as!(
+            TeamMembership,
             r#"
             INSERT INTO team_memberships (team_id, user_id, team_role)
             VALUES ($1, $2, $3)
@@ -618,13 +629,13 @@ impl<'a> TeamRepository<'a> {
                 team_id,
                 user_id,
                 team_role,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            team_id,
+            user_id,
+            team_role,
         )
-        .bind(team_id)
-        .bind(user_id)
-        .bind(team_role)
         .fetch_one(self.pool)
         .await?;
 
@@ -648,7 +659,8 @@ impl<'a> UserRoleRepository<'a> {
         scope_type: &str,
         scope_target_id: Option<Uuid>,
     ) -> DbResult<UserRole> {
-        let row = sqlx::query_as::<_, UserRole>(
+        let row = sqlx::query_as!(
+            UserRole,
             r#"
             INSERT INTO user_roles (user_id, role_code, scope_type, scope_target_id)
             VALUES ($1, $2, $3, $4)
@@ -659,15 +671,15 @@ impl<'a> UserRoleRepository<'a> {
                 scope_type,
                 scope_target_id,
                 is_active,
-                revoked_at,
-                created_at,
-                updated_at
+                revoked_at as "revoked_at?: DateTime<Utc>",
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            user_id,
+            role_code,
+            scope_type,
+            scope_target_id,
         )
-        .bind(user_id)
-        .bind(role_code)
-        .bind(scope_type)
-        .bind(scope_target_id)
         .fetch_one(self.pool)
         .await?;
 
@@ -691,7 +703,8 @@ impl<'a> ReportingRelationshipRepository<'a> {
         relationship_type: &str,
         source: &str,
     ) -> DbResult<ReportingRelationship> {
-        let row = sqlx::query_as::<_, ReportingRelationship>(
+        let row = sqlx::query_as!(
+            ReportingRelationship,
             r#"
             INSERT INTO reporting_relationships (
                 employee_id,
@@ -706,16 +719,16 @@ impl<'a> ReportingRelationshipRepository<'a> {
                 manager_id,
                 relationship_type,
                 source,
-                effective_from,
-                effective_to,
-                created_at,
-                updated_at
+                effective_from as "effective_from: DateTime<Utc>",
+                effective_to as "effective_to?: DateTime<Utc>",
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            employee_id,
+            manager_id,
+            relationship_type,
+            source,
         )
-        .bind(employee_id)
-        .bind(manager_id)
-        .bind(relationship_type)
-        .bind(source)
         .fetch_one(self.pool)
         .await?;
 
@@ -733,7 +746,8 @@ impl<'a> AuditLogRepository<'a> {
     }
 
     pub async fn append(&self, input: CreateAuditLog) -> DbResult<AuditLog> {
-        let row = sqlx::query_as::<_, AuditLog>(
+        let row = sqlx::query_as!(
+            AuditLog,
             r#"
             INSERT INTO audit_logs (
                 actor_user_id,
@@ -756,18 +770,18 @@ impl<'a> AuditLogRepository<'a> {
                 ip_address,
                 user_agent,
                 metadata,
-                created_at,
-                updated_at
+                created_at as "created_at: DateTime<Utc>",
+                updated_at as "updated_at: DateTime<Utc>"
             "#,
+            input.actor_user_id,
+            input.category,
+            input.action,
+            input.entity_type,
+            input.entity_id,
+            input.ip_address,
+            input.user_agent,
+            input.metadata,
         )
-        .bind(input.actor_user_id)
-        .bind(input.category)
-        .bind(input.action)
-        .bind(input.entity_type)
-        .bind(input.entity_id)
-        .bind(input.ip_address)
-        .bind(input.user_agent)
-        .bind(input.metadata)
         .fetch_one(self.pool)
         .await?;
 
