@@ -3,7 +3,7 @@ use daylog_server::standalone_auth::{
     StandaloneAuthService,
 };
 use sqlx::PgPool;
-use uuid::Uuid;
+mod common;
 
 #[test]
 fn mode3_rejects_uninvited_google_email_by_default_invitation_only_policy() {
@@ -47,16 +47,13 @@ async fn standalone_mode_rejects_uninvited_google_and_provisions_invited_user(po
     .unwrap();
 
     // Admin user
-    let admin_id: Uuid = sqlx::query_scalar(
-        r#"
-        INSERT INTO users (nik, email, full_name)
-        VALUES ('ADM-001', 'admin@standalone.test', 'Admin Standalone')
-        RETURNING id
-        "#,
+    let admin_id = common::seed_user(
+        &pool,
+        "ADM-001",
+        "Admin Standalone",
+        "admin@standalone.test",
     )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    .await;
 
     // Switch to Mode 3 (standalone) with default Google Sign-In invitation-only
     service.enable_standalone_mode().await.unwrap();

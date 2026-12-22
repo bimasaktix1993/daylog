@@ -5,6 +5,8 @@ use daylog_server::semantic_search::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
+mod common;
+
 #[test]
 fn hybrid_rank_finds_semantic_match_and_never_leaks_outside_rbac_scope() {
     let allowed_user = Uuid::new_v4();
@@ -52,35 +54,25 @@ async fn semantic_search_sql_enforces_pre_retrieval_rbac(pool: PgPool) {
     let service = SemanticSearchService::new(pool.clone());
     let date = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
 
-    let alice: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO users (nik, email, full_name) VALUES ('S-01', 'alice@sem.test', 'Alice') RETURNING id"#,
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let bob: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO users (nik, email, full_name) VALUES ('S-02', 'bob@sem.test', 'Bob') RETURNING id"#,
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let alice = common::seed_user(&pool, "S-01", "Alice", "alice@sem.test").await;
+    let bob = common::seed_user(&pool, "S-02", "Bob", "bob@sem.test").await;
 
-    let alice_entry: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO diary_entries (user_id, entry_date, content_html, status) VALUES ($1, $2, '<p>Optimasi query laporan keuangan</p>', 'published') RETURNING id"#,
+    let alice_entry = common::seed_diary_entry(
+        &pool,
+        alice,
+        date,
+        "published",
+        "<p>Optimasi query laporan keuangan</p>",
     )
-    .bind(alice)
-    .bind(date)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let bob_entry: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO diary_entries (user_id, entry_date, content_html, status) VALUES ($1, $2, '<p>Data rahasia billing Bob</p>', 'published') RETURNING id"#,
+    .await;
+    let bob_entry = common::seed_diary_entry(
+        &pool,
+        bob,
+        date,
+        "published",
+        "<p>Data rahasia billing Bob</p>",
     )
-    .bind(bob)
-    .bind(date)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    .await;
 
     service
         .index_diary_embedding(

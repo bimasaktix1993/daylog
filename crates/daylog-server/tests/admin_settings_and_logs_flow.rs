@@ -4,63 +4,24 @@ use daylog_server::admin::{
 };
 use serde_json::json;
 use sqlx::PgPool;
-use uuid::Uuid;
-
-async fn insert_user(pool: &PgPool, nik: &str, name: &str, email: &str) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(
-        r#"
-        INSERT INTO users (nik, full_name, email, status)
-        VALUES ($1, $2, $3, 'active')
-        RETURNING id
-        "#,
-    )
-    .bind(nik)
-    .bind(name)
-    .bind(email)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
+mod common;
 
 #[sqlx::test(migrations = "../daylog-db/migrations")]
 async fn non_admin_rejected_settings_audited_and_admin_cannot_read_diary_content(pool: PgPool) {
-    let admin = insert_user(&pool, "NIK-901", "Admin User", "admin@example.com").await;
-    let member = insert_user(&pool, "NIK-902", "Regular Member", "member@example.com").await;
+    let admin = common::seed_user(&pool, "NIK-901", "Admin User", "admin@example.com").await;
+    let member = common::seed_user(&pool, "NIK-902", "Regular Member", "member@example.com").await;
 
-    sqlx::query(
-        r#"
-        INSERT INTO user_roles (user_id, role_code, scope_type, is_active)
-        VALUES ($1, 'admin', 'global', TRUE)
-        "#,
-    )
-    .bind(admin)
-    .execute(&pool)
-    .await
-    .unwrap();
+    common::seed_role(&pool, admin, "admin", "global", None).await;
+    common::seed_role(&pool, member, "member", "self", None).await;
 
-    sqlx::query(
-        r#"
-        INSERT INTO user_roles (user_id, role_code, scope_type, is_active)
-        VALUES ($1, 'member', 'self', TRUE)
-        "#,
+    let diary_id = common::seed_diary_entry(
+        &pool,
+        member,
+        NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+        "published",
+        "<p>Private content</p>",
     )
-    .bind(member)
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    let diary_id: Uuid = sqlx::query_scalar(
-        r#"
-        INSERT INTO diary_entries (user_id, entry_date, content_html, status, version, published_at)
-        VALUES ($1, $2, '<p>Private content</p>', 'published', 1, NOW())
-        RETURNING id
-        "#,
-    )
-    .bind(member)
-    .bind(NaiveDate::from_ymd_opt(2026, 12, 18).unwrap())
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    .await;
 
     let service = AdminService::new(pool.clone());
 

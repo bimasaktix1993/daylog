@@ -8,7 +8,9 @@ use daylog_server::notifications::{
     EmailSender, NotificationError, NotificationService, OutboundEmail,
 };
 use sqlx::PgPool;
-use uuid::Uuid;
+mod common;
+
+use common::seed_user as insert_user;
 
 #[derive(Default, Clone)]
 struct RecordingEmailSender {
@@ -26,22 +28,6 @@ impl EmailSender for RecordingEmailSender {
             Ok(())
         })
     }
-}
-
-async fn insert_user(pool: &PgPool, nik: &str, name: &str, email: &str) -> Uuid {
-    sqlx::query_scalar::<_, Uuid>(
-        r#"
-        INSERT INTO users (nik, full_name, email, status)
-        VALUES ($1, $2, $3, 'active')
-        RETURNING id
-        "#,
-    )
-    .bind(nik)
-    .bind(name)
-    .bind(email)
-    .fetch_one(pool)
-    .await
-    .expect("insert user")
 }
 
 #[sqlx::test(migrations = "../daylog-db/migrations")]
