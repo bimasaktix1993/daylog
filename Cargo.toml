@@ -45,7 +45,7 @@ sqlx = { version = "0.8", default-features = false, features = [
 ] }
 thiserror = "2.0"
 time = "0.3"
-tokio = { version = "1.42", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.42", features = ["macros", "rt-multi-thread", "signal"] }
 totp-rs = { version = "5.6", features = ["gen_secret", "otpauth"] }
 tower = "0.5"
 tower-sessions = "0.13"
