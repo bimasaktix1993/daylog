@@ -1,6 +1,6 @@
 import { Navigate } from "react-router-dom";
 import type { ReactNode } from "react";
-import type { RoleCode } from "../api/schema";
+import type { RoleCode } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ErrorState } from "./StateViews";
 

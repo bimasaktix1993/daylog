@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import type { RoleCode } from "../api/schema";
+import type { RoleCode } from "../api/types";
 import type { UserProfile } from "../api/client";
 
 export type AuthUser = UserProfile;

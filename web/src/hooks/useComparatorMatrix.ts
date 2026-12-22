@@ -38,7 +38,8 @@ function subtractDay(iso: string): string {
 }
 
 export function useComparatorMatrix(seed: string) {
-  const [loading, setLoading] = useState(true);
+  const [loadedSeed, setLoadedSeed] = useState<string | null>(null);
+  const loading = loadedSeed !== seed;
   const [dates, setDates] = useState<string[]>([]);
   const [rows, setRows] = useState<MatrixRow[]>([]);
   const [teamActivities, setTeamActivities] = useState<TeamBranchActivity[]>([]);
@@ -46,17 +47,24 @@ export function useComparatorMatrix(seed: string) {
   const [aiComparator, setAiComparator] = useState<AiComparatorResult | null>(null);
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     fetch(`/api/v1/comparator?seed=${encodeURIComponent(seed)}`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: ComparatorPayload | null) => {
-        if (data) {
+        if (!cancelled && data) {
           setDates(data.dates.slice(0, MAX_COLUMNS));
           setRows(data.rows);
           setTeamActivities(data.team_branch_activities ?? []);
         }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) {
+          setLoadedSeed(seed);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [seed]);
 
   function addPreviousDay() {
