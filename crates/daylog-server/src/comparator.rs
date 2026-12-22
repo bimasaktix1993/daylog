@@ -244,7 +244,7 @@ impl<'a> ComparatorService<'a> {
 
     async fn load_subject(&self, user_id: Uuid) -> Result<Subject, ComparatorError> {
         let status_str: Option<String> =
-            sqlx::query_scalar("SELECT status FROM users WHERE id = $1")
+            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_01)
                 .bind(user_id)
                 .fetch_optional(self.pool)
                 .await?;
@@ -257,16 +257,11 @@ impl<'a> ComparatorService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
-            r#"
-            SELECT role_code, scope_type, scope_target_id
-            FROM user_roles
-            WHERE user_id = $1 AND is_active = TRUE AND revoked_at IS NULL
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let role_rows: Vec<(String, String, Option<Uuid>)> =
+            daylog_db::comparator::query_as(daylog_db::comparator::SQL_COMPARATOR_02)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -278,20 +273,14 @@ impl<'a> ComparatorService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let team_ids: Vec<Uuid> =
+            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_03)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
 
-        let edge_rows = sqlx::query_as::<_, ReportingEdgeRow>(
-            "SELECT employee_id, manager_id, effective_from, effective_to FROM reporting_relationships",
+        let edge_rows = daylog_db::comparator::query_as::<_, ReportingEdgeRow>(
+            daylog_db::comparator::SQL_COMPARATOR_04,
         )
         .fetch_all(self.pool)
         .await?;
@@ -337,7 +326,7 @@ impl<'a> ComparatorService<'a> {
         }
 
         let holidays_db: Vec<NaiveDate> =
-            sqlx::query_scalar("SELECT calendar_date FROM work_calendars WHERE is_holiday = TRUE")
+            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_05)
                 .fetch_all(self.pool)
                 .await?;
         let holiday_set: HashSet<NaiveDate> = holidays_db.iter().copied().collect();
@@ -368,27 +357,16 @@ impl<'a> ComparatorService<'a> {
         let min_date = dates[0];
         let max_date = dates[dates.len() - 1];
 
-        let all_active_users = sqlx::query_as::<_, EmployeeRow>(
-            r#"
-            SELECT id, nik, full_name, primary_branch_id, primary_dept_id
-            FROM users
-            WHERE status = 'active'
-            ORDER BY full_name ASC, nik ASC
-            "#,
+        let all_active_users = daylog_db::comparator::query_as::<_, EmployeeRow>(
+            daylog_db::comparator::SQL_COMPARATOR_06,
         )
         .fetch_all(self.pool)
         .await?;
 
-        let membership_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            r#"
-            SELECT tm.user_id, tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE t.status = 'active'
-            "#,
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let membership_rows: Vec<(Uuid, Uuid)> =
+            daylog_db::comparator::query_as(daylog_db::comparator::SQL_COMPARATOR_07)
+                .fetch_all(self.pool)
+                .await?;
         let mut user_teams: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
         for (uid, tid) in membership_rows {
             user_teams.entry(uid).or_default().insert(tid);
@@ -469,12 +447,8 @@ impl<'a> ComparatorService<'a> {
             }
         }
 
-        let diary_rows = sqlx::query_as::<_, DiaryCellRow>(
-            r#"
-            SELECT id, user_id, entry_date, status
-            FROM diary_entries
-            WHERE entry_date >= $1 AND entry_date <= $2
-            "#,
+        let diary_rows = daylog_db::comparator::query_as::<_, DiaryCellRow>(
+            daylog_db::comparator::SQL_COMPARATOR_08,
         )
         .bind(min_date)
         .bind(max_date)
@@ -485,13 +459,8 @@ impl<'a> ComparatorService<'a> {
             diary_map.insert((d.user_id, d.entry_date), d);
         }
 
-        let leave_rows = sqlx::query_as::<_, LeaveCellRow>(
-            r#"
-            SELECT user_id, leave_date, leave_type
-            FROM leave_records
-            WHERE leave_date >= $1 AND leave_date <= $2
-              AND status = 'approved'
-            "#,
+        let leave_rows = daylog_db::comparator::query_as::<_, LeaveCellRow>(
+            daylog_db::comparator::SQL_COMPARATOR_09,
         )
         .bind(min_date)
         .bind(max_date)
@@ -502,15 +471,8 @@ impl<'a> ComparatorService<'a> {
             leave_map.insert((l.user_id, l.leave_date), l.leave_type);
         }
 
-        let act_counts = sqlx::query_as::<_, ActivityCountRow>(
-            r#"
-            SELECT user_id, activity_date, COUNT(*)::BIGINT AS cnt
-            FROM activity_items
-            WHERE user_id IS NOT NULL
-              AND is_deleted = FALSE
-              AND activity_date >= $1 AND activity_date <= $2
-            GROUP BY user_id, activity_date
-            "#,
+        let act_counts = daylog_db::comparator::query_as::<_, ActivityCountRow>(
+            daylog_db::comparator::SQL_COMPARATOR_10,
         )
         .bind(min_date)
         .bind(max_date)
@@ -576,15 +538,8 @@ impl<'a> ComparatorService<'a> {
         }
 
         // Separate Team/Branch Activity rows (BR-008: no fake user accounts)
-        let tb_rows = sqlx::query_as::<_, TeamBranchRowDb>(
-            r#"
-            SELECT id, team_id, branch_id, activity_date, activity_type, title, activity_timestamp, source_url
-            FROM activity_items
-            WHERE user_id IS NULL
-              AND is_deleted = FALSE
-              AND activity_date >= $1 AND activity_date <= $2
-            ORDER BY activity_date ASC, activity_timestamp ASC
-            "#,
+        let tb_rows = daylog_db::comparator::query_as::<_, TeamBranchRowDb>(
+            daylog_db::comparator::SQL_COMPARATOR_11,
         )
         .bind(min_date)
         .bind(max_date)

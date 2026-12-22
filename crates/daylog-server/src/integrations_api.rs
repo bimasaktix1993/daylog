@@ -316,12 +316,8 @@ impl<'a> IntegrationApiService<'a> {
         webhook_secret: Option<&str>,
     ) -> Result<IntegrationSource, IntegrationApiError> {
         let api_key_hash = api_key.map(sha256_hex);
-        let source = sqlx::query_as::<_, IntegrationSource>(
-            r#"
-            INSERT INTO integration_sources (slug, name, auth_type, api_key_hash, webhook_secret, status)
-            VALUES ($1, $2, $3, $4, $5, 'active')
-            RETURNING id, slug, name, auth_type, status, created_at, updated_at
-            "#,
+        let source = daylog_db::integrations::query_as::<_, IntegrationSource>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_01,
         )
         .bind(slug)
         .bind(name)
@@ -338,14 +334,8 @@ impl<'a> IntegrationApiService<'a> {
         raw_key: &str,
     ) -> Result<IntegrationSource, IntegrationApiError> {
         let key_hash = sha256_hex(raw_key);
-        let source = sqlx::query_as::<_, IntegrationSource>(
-            r#"
-            SELECT id, slug, name, auth_type, status, created_at, updated_at
-            FROM integration_sources
-            WHERE status = 'active'
-              AND (api_key_hash = $1 OR previous_api_key_hash = $1)
-            LIMIT 1
-            "#,
+        let source = daylog_db::integrations::query_as::<_, IntegrationSource>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_02,
         )
         .bind(key_hash)
         .fetch_optional(self.pool)
@@ -360,19 +350,12 @@ impl<'a> IntegrationApiService<'a> {
         external_user_id: &str,
         user_id: Uuid,
     ) -> Result<(), IntegrationApiError> {
-        sqlx::query(
-            r#"
-            INSERT INTO external_identity_mappings (integration_source_id, external_user_id, user_id)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (integration_source_id, external_user_id) DO UPDATE SET
-                user_id = EXCLUDED.user_id
-            "#,
-        )
-        .bind(source_id)
-        .bind(external_user_id)
-        .bind(user_id)
-        .execute(self.pool)
-        .await?;
+        daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_03)
+            .bind(source_id)
+            .bind(external_user_id)
+            .bind(user_id)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -383,16 +366,8 @@ impl<'a> IntegrationApiService<'a> {
         emp_ref: &EmployeeRef,
     ) -> Result<Option<Uuid>, IntegrationApiError> {
         if let Some(ext_uid) = emp_ref.external_user_id.as_deref() {
-            let mapped: Option<Uuid> = sqlx::query_scalar(
-                r#"
-                SELECT u.id
-                FROM external_identity_mappings m
-                INNER JOIN users u ON u.id = m.user_id
-                WHERE m.integration_source_id = $1
-                  AND m.external_user_id = $2
-                  AND u.status = 'active'
-                LIMIT 1
-                "#,
+            let mapped: Option<Uuid> = daylog_db::integrations::query_scalar(
+                daylog_db::integrations::SQL_INTEGRATIONS_API_04,
             )
             .bind(source_id)
             .bind(ext_uid)
@@ -404,8 +379,8 @@ impl<'a> IntegrationApiService<'a> {
         }
 
         if let Some(nik) = emp_ref.nik.as_deref() {
-            let by_nik: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM users WHERE nik = $1 AND status = 'active' LIMIT 1",
+            let by_nik: Option<Uuid> = daylog_db::integrations::query_scalar(
+                daylog_db::integrations::SQL_INTEGRATIONS_API_05,
             )
             .bind(nik)
             .fetch_optional(self.pool)
@@ -416,8 +391,8 @@ impl<'a> IntegrationApiService<'a> {
         }
 
         if let Some(email) = emp_ref.email.as_deref() {
-            let by_email: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND status = 'active' LIMIT 1",
+            let by_email: Option<Uuid> = daylog_db::integrations::query_scalar(
+                daylog_db::integrations::SQL_INTEGRATIONS_API_06,
             )
             .bind(email)
             .fetch_optional(self.pool)
@@ -459,12 +434,8 @@ impl<'a> IntegrationApiService<'a> {
                 let uid = self.resolve_employee_id(source_id, emp_ref).await?;
                 if uid.is_none() {
                     if record_event {
-                        sqlx::query(
-                            r#"
-                            INSERT INTO integration_events
-                                (batch_id, integration_source_id, external_id, event_type, payload, payload_status, error_message)
-                            VALUES ($1, $2, $3, 'activity_upsert', $4, 'queued_for_mapping', 'Employee mapping not found or inactive')
-                            "#,
+                        daylog_db::integrations::query(
+                            daylog_db::integrations::SQL_INTEGRATIONS_API_07,
                         )
                         .bind(batch_id)
                         .bind(source_id)
@@ -493,8 +464,8 @@ impl<'a> IntegrationApiService<'a> {
 
         // Check if corresponding diary entry is already Published or Locked (Edge Case #12)
         let is_late = if let Some(uid) = resolved_user_id {
-            let diary_status: Option<String> = sqlx::query_scalar(
-                "SELECT status FROM diary_entries WHERE user_id = $1 AND entry_date = $2 LIMIT 1",
+            let diary_status: Option<String> = daylog_db::integrations::query_scalar(
+                daylog_db::integrations::SQL_INTEGRATIONS_API_08,
             )
             .bind(uid)
             .bind(activity_date)
@@ -506,51 +477,25 @@ impl<'a> IntegrationApiService<'a> {
         };
 
         // Upsert idempotently, guarding against out-of-order older source_updated_at
-        let row: ActivityItem = sqlx::query_as(
-            r#"
-            INSERT INTO activity_items (
-                integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_late, is_deleted,
-                source_updated_at, metadata
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, FALSE, $14, $15)
-            ON CONFLICT (integration_source_id, external_id) DO UPDATE SET
-                user_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.user_id ELSE activity_items.user_id END,
-                team_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.team_id ELSE activity_items.team_id END,
-                branch_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.branch_id ELSE activity_items.branch_id END,
-                activity_type = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.activity_type ELSE activity_items.activity_type END,
-                title = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.title ELSE activity_items.title END,
-                description = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.description ELSE activity_items.description END,
-                source_url = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.source_url ELSE activity_items.source_url END,
-                status = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.status ELSE activity_items.status END,
-                metadata = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.metadata ELSE activity_items.metadata END,
-                source_updated_at = GREATEST(activity_items.source_updated_at, EXCLUDED.source_updated_at),
-                is_late = activity_items.is_late OR EXCLUDED.is_late
-            RETURNING
-                id, integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_hidden_by_user, user_note,
-                is_late, is_deleted, source_updated_at, metadata, created_at, updated_at
-            "#,
-        )
-        .bind(source_id)
-        .bind(external_id)
-        .bind(resolved_user_id)
-        .bind(item.team_id)
-        .bind(item.branch_id)
-        .bind(&item.activity_type)
-        .bind(&item.title)
-        .bind(&item.description)
-        .bind(activity_date)
-        .bind(activity_ts_utc)
-        .bind(&item.source_url)
-        .bind(&item.status)
-        .bind(is_late)
-        .bind(source_updated_utc)
-        .bind(&item.metadata)
-        .fetch_one(self.pool)
-        .await?;
+        let row: ActivityItem =
+            daylog_db::integrations::query_as(daylog_db::integrations::SQL_INTEGRATIONS_API_09)
+                .bind(source_id)
+                .bind(external_id)
+                .bind(resolved_user_id)
+                .bind(item.team_id)
+                .bind(item.branch_id)
+                .bind(&item.activity_type)
+                .bind(&item.title)
+                .bind(&item.description)
+                .bind(activity_date)
+                .bind(activity_ts_utc)
+                .bind(&item.source_url)
+                .bind(&item.status)
+                .bind(is_late)
+                .bind(source_updated_utc)
+                .bind(&item.metadata)
+                .fetch_one(self.pool)
+                .await?;
 
         Ok(ActivityItemResult {
             external_id: external_id.to_string(),
@@ -575,13 +520,8 @@ impl<'a> IntegrationApiService<'a> {
 
         // Edge Case #11: Deduplicate by Idempotency-Key per source
         if let Some(idem_key) = idempotency_key {
-            let existing: Option<String> = sqlx::query_scalar(
-                r#"
-                SELECT batch_id
-                FROM integration_events
-                WHERE integration_source_id = $1 AND idempotency_key = $2
-                LIMIT 1
-                "#,
+            let existing: Option<String> = daylog_db::integrations::query_scalar(
+                daylog_db::integrations::SQL_INTEGRATIONS_API_10,
             )
             .bind(source_id)
             .bind(idem_key)
@@ -607,19 +547,13 @@ impl<'a> IntegrationApiService<'a> {
                 });
             }
 
-            sqlx::query(
-                r#"
-                INSERT INTO integration_events
-                    (batch_id, integration_source_id, idempotency_key, event_type, payload, payload_status)
-                VALUES ($1, $2, $3, 'activity_batch', $4, 'processed')
-                "#,
-            )
-            .bind(&batch_id)
-            .bind(source_id)
-            .bind(idem_key)
-            .bind(serde_json::to_value(&request).unwrap_or_else(|_| json!({})))
-            .execute(self.pool)
-            .await?;
+            daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_11)
+                .bind(&batch_id)
+                .bind(source_id)
+                .bind(idem_key)
+                .bind(serde_json::to_value(&request).unwrap_or_else(|_| json!({})))
+                .execute(self.pool)
+                .await?;
         }
 
         let mut processed = 0usize;
@@ -671,23 +605,8 @@ impl<'a> IntegrationApiService<'a> {
             parse_rfc3339_with_offset(&request.source_updated_at, "source_updated_at")?
                 .with_timezone(&Utc);
 
-        let updated = sqlx::query_as::<_, ActivityItem>(
-            r#"
-            UPDATE activity_items
-            SET
-                title = CASE WHEN $3 >= source_updated_at THEN COALESCE($4, title) ELSE title END,
-                description = CASE WHEN $3 >= source_updated_at THEN COALESCE($5, description) ELSE description END,
-                status = CASE WHEN $3 >= source_updated_at THEN COALESCE($6, status) ELSE status END,
-                source_url = CASE WHEN $3 >= source_updated_at THEN COALESCE($7, source_url) ELSE source_url END,
-                metadata = CASE WHEN $3 >= source_updated_at THEN COALESCE($8, metadata) ELSE metadata END,
-                source_updated_at = GREATEST(source_updated_at, $3)
-            WHERE integration_source_id = $1 AND external_id = $2
-            RETURNING
-                id, integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_hidden_by_user, user_note,
-                is_late, is_deleted, source_updated_at, metadata, created_at, updated_at
-            "#,
+        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_12,
         )
         .bind(source_id)
         .bind(external_id)
@@ -713,20 +632,8 @@ impl<'a> IntegrationApiService<'a> {
         let incoming_ts =
             parse_rfc3339_with_offset(source_updated_at, "source_updated_at")?.with_timezone(&Utc);
 
-        let updated = sqlx::query_as::<_, ActivityItem>(
-            r#"
-            UPDATE activity_items
-            SET
-                is_deleted = CASE WHEN $3 >= source_updated_at THEN TRUE ELSE is_deleted END,
-                status = CASE WHEN $3 >= source_updated_at THEN 'deleted' ELSE status END,
-                source_updated_at = GREATEST(source_updated_at, $3)
-            WHERE integration_source_id = $1 AND external_id = $2
-            RETURNING
-                id, integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_hidden_by_user, user_note,
-                is_late, is_deleted, source_updated_at, metadata, created_at, updated_at
-            "#,
+        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_13,
         )
         .bind(source_id)
         .bind(external_id)
@@ -742,16 +649,8 @@ impl<'a> IntegrationApiService<'a> {
         &self,
         source_id: Uuid,
     ) -> Result<Vec<IntegrationEvent>, IntegrationApiError> {
-        let rows = sqlx::query_as::<_, IntegrationEvent>(
-            r#"
-            SELECT id, batch_id, integration_source_id, idempotency_key, external_id,
-                   event_type, payload, payload_status, error_message, retry_count,
-                   created_at, updated_at
-            FROM integration_events
-            WHERE integration_source_id = $1
-              AND payload_status IN ('queued_for_mapping', 'failed')
-            ORDER BY created_at ASC
-            "#,
+        let rows = daylog_db::integrations::query_as::<_, IntegrationEvent>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_14,
         )
         .bind(source_id)
         .fetch_all(self.pool)
@@ -763,14 +662,8 @@ impl<'a> IntegrationApiService<'a> {
         &self,
         event_id: Uuid,
     ) -> Result<ActivityItemResult, IntegrationApiError> {
-        let event = sqlx::query_as::<_, IntegrationEvent>(
-            r#"
-            SELECT id, batch_id, integration_source_id, idempotency_key, external_id,
-                   event_type, payload, payload_status, error_message, retry_count,
-                   created_at, updated_at
-            FROM integration_events
-            WHERE id = $1
-            "#,
+        let event = daylog_db::integrations::query_as::<_, IntegrationEvent>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_15,
         )
         .bind(event_id)
         .fetch_optional(self.pool)
@@ -790,17 +683,11 @@ impl<'a> IntegrationApiService<'a> {
         } else {
             "queued_for_mapping"
         };
-        sqlx::query(
-            r#"
-            UPDATE integration_events
-            SET payload_status = $2, retry_count = retry_count + 1
-            WHERE id = $1
-            "#,
-        )
-        .bind(event_id)
-        .bind(new_status)
-        .execute(self.pool)
-        .await?;
+        daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_16)
+            .bind(event_id)
+            .bind(new_status)
+            .execute(self.pool)
+            .await?;
 
         Ok(result)
     }
@@ -812,7 +699,7 @@ impl<'a> IntegrationApiService<'a> {
         hidden: bool,
     ) -> Result<ActivityItem, IntegrationApiError> {
         let existing_owner: Option<Option<Uuid>> =
-            sqlx::query_scalar("SELECT user_id FROM activity_items WHERE id = $1")
+            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_INTEGRATIONS_API_17)
                 .bind(activity_id)
                 .fetch_optional(self.pool)
                 .await?;
@@ -823,17 +710,8 @@ impl<'a> IntegrationApiService<'a> {
             _ => return Err(IntegrationApiError::Forbidden),
         }
 
-        let updated = sqlx::query_as::<_, ActivityItem>(
-            r#"
-            UPDATE activity_items
-            SET is_hidden_by_user = $2
-            WHERE id = $1
-            RETURNING
-                id, integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_hidden_by_user, user_note,
-                is_late, is_deleted, source_updated_at, metadata, created_at, updated_at
-            "#,
+        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_18,
         )
         .bind(activity_id)
         .bind(hidden)
@@ -851,20 +729,8 @@ impl<'a> IntegrationApiService<'a> {
         date: NaiveDate,
         include_hidden: bool,
     ) -> Result<Vec<ActivityItem>, IntegrationApiError> {
-        let rows = sqlx::query_as::<_, ActivityItem>(
-            r#"
-            SELECT
-                id, integration_source_id, external_id, user_id, team_id, branch_id,
-                activity_type, title, description, activity_date, activity_timestamp,
-                received_timestamp, source_url, status, is_hidden_by_user, user_note,
-                is_late, is_deleted, source_updated_at, metadata, created_at, updated_at
-            FROM activity_items
-            WHERE user_id = $1
-              AND activity_date = $2
-              AND is_deleted = FALSE
-              AND ($3 = TRUE OR is_hidden_by_user = FALSE)
-            ORDER BY activity_timestamp ASC
-            "#,
+        let rows = daylog_db::integrations::query_as::<_, ActivityItem>(
+            daylog_db::integrations::SQL_INTEGRATIONS_API_19,
         )
         .bind(owner_id)
         .bind(date)
@@ -990,12 +856,11 @@ async fn api_receive_webhook(
         .and_then(|v| v.to_str().ok())
         .ok_or(IntegrationApiError::InvalidWebhookSignature)?;
 
-    let row: Option<(Uuid, Option<String>)> = sqlx::query_as(
-        "SELECT id, webhook_secret FROM integration_sources WHERE slug = $1 AND status = 'active' LIMIT 1",
-    )
-    .bind(&source_slug)
-    .fetch_optional(&pool)
-    .await?;
+    let row: Option<(Uuid, Option<String>)> =
+        daylog_db::integrations::query_as(daylog_db::integrations::SQL_INTEGRATIONS_API_20)
+            .bind(&source_slug)
+            .fetch_optional(&pool)
+            .await?;
 
     let Some((source_id, Some(secret))) = row else {
         return Err(IntegrationApiError::SourceNotFound);

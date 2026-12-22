@@ -137,38 +137,19 @@ impl AiGatewayService {
     }
 
     async fn has_role(&self, user_id: Uuid, role_code: &str) -> Result<bool, AiGatewayError> {
-        let exists = sqlx::query_scalar::<_, bool>(
-            r#"
-            SELECT EXISTS(
-                SELECT 1
-                FROM user_roles
-                WHERE user_id = $1
-                  AND role_code = $2
-                  AND is_active = TRUE
-                  AND revoked_at IS NULL
-            )
-            "#,
-        )
-        .bind(user_id)
-        .bind(role_code)
-        .fetch_one(&self.pool)
-        .await?;
+        let exists = daylog_db::ai::query_scalar::<_, bool>(daylog_db::ai::SQL_AI_GATEWAY_01)
+            .bind(user_id)
+            .bind(role_code)
+            .fetch_one(&self.pool)
+            .await?;
         Ok(exists)
     }
 
     async fn ensure_quota(&self, user_id: Uuid, feature: &str) -> Result<(), AiGatewayError> {
-        let daily_used: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM ai_generations
-            WHERE user_id = $1
-              AND status = 'succeeded'
-              AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC')
-            "#,
-        )
-        .bind(user_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let daily_used: i64 = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_02)
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
 
         if daily_used >= self.config.daily_limit {
             self.record_failure(user_id, feature, "quota_exceeded", "daily quota exceeded")
@@ -179,18 +160,10 @@ impl AiGatewayService {
             )));
         }
 
-        let monthly_used: i64 = sqlx::query_scalar(
-            r#"
-            SELECT COUNT(*)
-            FROM ai_generations
-            WHERE user_id = $1
-              AND status = 'succeeded'
-              AND created_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC')
-            "#,
-        )
-        .bind(user_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let monthly_used: i64 = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_03)
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await?;
 
         if monthly_used >= self.config.monthly_limit {
             self.record_failure(user_id, feature, "quota_exceeded", "monthly quota exceeded")
@@ -205,23 +178,16 @@ impl AiGatewayService {
     }
 
     async fn record_failure(&self, user_id: Uuid, feature: &str, status: &str, message: &str) {
-        let _ = sqlx::query(
-            r#"
-            INSERT INTO ai_generations (
-                user_id, feature, provider, model, ai_label, status, error_message
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            "#,
-        )
-        .bind(user_id)
-        .bind(feature)
-        .bind(self.provider.vendor().as_str())
-        .bind(self.provider.model())
-        .bind(AI_GENERATED_LABEL)
-        .bind(status)
-        .bind(message)
-        .execute(&self.pool)
-        .await;
+        let _ = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_04)
+            .bind(user_id)
+            .bind(feature)
+            .bind(self.provider.vendor().as_str())
+            .bind(self.provider.model())
+            .bind(AI_GENERATED_LABEL)
+            .bind(status)
+            .bind(message)
+            .execute(&self.pool)
+            .await;
     }
 
     async fn execute_and_persist(
@@ -252,30 +218,20 @@ impl AiGatewayService {
 
         let citations_json =
             serde_json::to_value(&ctx.citations).unwrap_or_else(|_| serde_json::json!([]));
-        let generation_id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO ai_generations (
-                user_id, feature, provider, model, prompt_tokens, completion_tokens,
-                redaction_count, ai_label, citations, cache_key, output_text, status,
-                applied_by_user
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'succeeded', FALSE)
-            RETURNING id
-            "#,
-        )
-        .bind(ctx.user_id)
-        .bind(ctx.feature)
-        .bind(self.provider.vendor().as_str())
-        .bind(&completion.model)
-        .bind(completion.prompt_tokens)
-        .bind(completion.completion_tokens)
-        .bind(ctx.redaction_count as i32)
-        .bind(AI_GENERATED_LABEL)
-        .bind(citations_json)
-        .bind(ctx.cache_key)
-        .bind(&completion.content)
-        .fetch_one(&self.pool)
-        .await?;
+        let generation_id: Uuid = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_05)
+            .bind(ctx.user_id)
+            .bind(ctx.feature)
+            .bind(self.provider.vendor().as_str())
+            .bind(&completion.model)
+            .bind(completion.prompt_tokens)
+            .bind(completion.completion_tokens)
+            .bind(ctx.redaction_count as i32)
+            .bind(AI_GENERATED_LABEL)
+            .bind(citations_json)
+            .bind(ctx.cache_key)
+            .bind(&completion.content)
+            .fetch_one(&self.pool)
+            .await?;
 
         Ok(AiGenerationResponse {
             generation_id,
@@ -307,21 +263,11 @@ impl AiGatewayService {
         }
 
         if req.action == WritingAction::DraftFromActivities {
-            let rows = sqlx::query(
-                r#"
-                SELECT id, title, description, activity_date
-                FROM activity_items
-                WHERE user_id = $1
-                  AND activity_date = $2
-                  AND is_deleted = FALSE
-                  AND is_hidden_by_user = FALSE
-                ORDER BY activity_timestamp ASC
-                "#,
-            )
-            .bind(user_id)
-            .bind(req.entry_date)
-            .fetch_all(&self.pool)
-            .await?;
+            let rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_06)
+                .bind(user_id)
+                .bind(req.entry_date)
+                .fetch_all(&self.pool)
+                .await?;
 
             for (idx, r) in rows.into_iter().enumerate() {
                 let id: Uuid = r.get("id");
@@ -341,17 +287,11 @@ impl AiGatewayService {
                 });
             }
         } else {
-            let row = sqlx::query(
-                r#"
-                SELECT id, content_html, entry_date
-                FROM diary_entries
-                WHERE user_id = $1 AND entry_date = $2
-                "#,
-            )
-            .bind(user_id)
-            .bind(req.entry_date)
-            .fetch_optional(&self.pool)
-            .await?;
+            let row = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_07)
+                .bind(user_id)
+                .bind(req.entry_date)
+                .fetch_optional(&self.pool)
+                .await?;
 
             if let Some(r) = row {
                 let id: Uuid = r.get("id");
@@ -422,20 +362,12 @@ impl AiGatewayService {
         // Pre-retrieval RBAC: fetch ONLY rows actor is authorized to read.
         let rows = match req.scope {
             SummaryScope::Personal => {
-                sqlx::query(
-                    r#"
-                    SELECT id, user_id, entry_date, content_html, version
-                    FROM diary_entries
-                    WHERE user_id = $1
-                      AND entry_date BETWEEN $2 AND $3
-                    ORDER BY entry_date ASC
-                    "#,
-                )
-                .bind(actor_id)
-                .bind(req.from)
-                .bind(req.to)
-                .fetch_all(&self.pool)
-                .await?
+                daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_08)
+                    .bind(actor_id)
+                    .bind(req.from)
+                    .bind(req.to)
+                    .fetch_all(&self.pool)
+                    .await?
             }
             SummaryScope::Team | SummaryScope::ComparatorBriefing => {
                 let is_manager = self.has_role(actor_id, "manager").await?;
@@ -447,39 +379,12 @@ impl AiGatewayService {
                 }
                 // Strictly excludes other users' drafts (`status IN ('published', 'locked')`)
                 // and scopes to active direct/dotted/delegated reports or shared active teams.
-                sqlx::query(
-                    r#"
-                    SELECT d.id, d.user_id, d.entry_date, d.content_html, d.version
-                    FROM diary_entries d
-                    JOIN users u ON u.id = d.user_id AND u.status = 'active'
-                    WHERE d.entry_date BETWEEN $2 AND $3
-                      AND d.status IN ('published', 'locked')
-                      AND (
-                        d.user_id = $1
-                        OR d.user_id IN (
-                            SELECT employee_id
-                            FROM reporting_relationships
-                            WHERE manager_id = $1
-                              AND effective_to IS NULL
-                        )
-                        OR d.user_id IN (
-                            SELECT tm2.user_id
-                            FROM team_memberships tm1
-                            JOIN team_memberships tm2 ON tm1.team_id = tm2.team_id
-                            JOIN teams t ON t.id = tm1.team_id
-                            WHERE tm1.user_id = $1
-                              AND tm1.team_role IN ('lead', 'viewer')
-                              AND t.status = 'active'
-                        )
-                      )
-                    ORDER BY d.entry_date ASC, d.user_id ASC
-                    "#,
-                )
-                .bind(actor_id)
-                .bind(req.from)
-                .bind(req.to)
-                .fetch_all(&self.pool)
-                .await?
+                daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_09)
+                    .bind(actor_id)
+                    .bind(req.from)
+                    .bind(req.to)
+                    .fetch_all(&self.pool)
+                    .await?
             }
         };
 
@@ -528,21 +433,11 @@ impl AiGatewayService {
         // Check team/comparator summary cache before calling provider or consuming quota.
         if let Some(key) = &cache_key {
             let cutoff = Utc::now() - chrono::Duration::seconds(self.config.summary_cache_ttl_secs);
-            let cached_row = sqlx::query(
-                r#"
-                SELECT id, output_text, model, redaction_count, citations
-                FROM ai_generations
-                WHERE cache_key = $1
-                  AND status = 'succeeded'
-                  AND created_at >= $2
-                ORDER BY created_at DESC
-                LIMIT 1
-                "#,
-            )
-            .bind(key)
-            .bind(cutoff)
-            .fetch_optional(&self.pool)
-            .await?;
+            let cached_row = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_10)
+                .bind(key)
+                .bind(cutoff)
+                .fetch_optional(&self.pool)
+                .await?;
 
             if let Some(cr) = cached_row {
                 let output_text: String = cr

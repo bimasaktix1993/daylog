@@ -276,27 +276,10 @@ impl<'a> DiaryService<'a> {
     }
 
     async fn fetch_by_id(&self, entry_id: Uuid) -> Result<Option<DiaryEntry>, DiaryError> {
-        let row = sqlx::query_as::<_, DiaryEntry>(
-            r#"
-            SELECT
-                id,
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version,
-                published_at,
-                locked_at,
-                created_at,
-                updated_at
-            FROM diary_entries
-            WHERE id = $1
-            "#,
-        )
-        .bind(entry_id)
-        .fetch_optional(self.pool)
-        .await?;
+        let row = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_01)
+            .bind(entry_id)
+            .fetch_optional(self.pool)
+            .await?;
         Ok(row)
     }
 
@@ -306,27 +289,15 @@ impl<'a> DiaryService<'a> {
         edited_by: Uuid,
         edit_reason: Option<&str>,
     ) -> Result<(), DiaryError> {
-        sqlx::query(
-            r#"
-            INSERT INTO diary_entry_versions (
-                diary_entry_id,
-                version_number,
-                content_snapshot,
-                content_json_snapshot,
-                edited_by,
-                edit_reason
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-            "#,
-        )
-        .bind(entry.id)
-        .bind(entry.version)
-        .bind(&entry.content_html)
-        .bind(&entry.content_json)
-        .bind(edited_by)
-        .bind(edit_reason)
-        .execute(self.pool)
-        .await?;
+        daylog_db::diary::query(daylog_db::diary::SQL_DIARY_02)
+            .bind(entry.id)
+            .bind(entry.version)
+            .bind(&entry.content_html)
+            .bind(&entry.content_json)
+            .bind(edited_by)
+            .bind(edit_reason)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -338,37 +309,13 @@ impl<'a> DiaryService<'a> {
         content_json: JsonValue,
     ) -> Result<DiaryEntry, DiaryError> {
         let sanitized_html = sanitize_diary_html(raw_html);
-        let res = sqlx::query_as::<_, DiaryEntry>(
-            r#"
-            INSERT INTO diary_entries (
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version
-            )
-            VALUES ($1, $2, $3, $4, 'draft', 1)
-            RETURNING
-                id,
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version,
-                published_at,
-                locked_at,
-                created_at,
-                updated_at
-            "#,
-        )
-        .bind(user_id)
-        .bind(entry_date)
-        .bind(sanitized_html)
-        .bind(content_json)
-        .fetch_one(self.pool)
-        .await;
+        let res = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_03)
+            .bind(user_id)
+            .bind(entry_date)
+            .bind(sanitized_html)
+            .bind(content_json)
+            .fetch_one(self.pool)
+            .await;
 
         match res {
             Ok(entry) => Ok(entry),
@@ -401,37 +348,14 @@ impl<'a> DiaryService<'a> {
         }
 
         let sanitized_html = sanitize_diary_html(raw_html);
-        let updated = sqlx::query_as::<_, DiaryEntry>(
-            r#"
-            UPDATE diary_entries
-            SET content_html = $1,
-                content_json = $2,
-                version = version + 1
-            WHERE id = $3
-              AND user_id = $4
-              AND version = $5
-              AND status <> 'locked'
-            RETURNING
-                id,
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version,
-                published_at,
-                locked_at,
-                created_at,
-                updated_at
-            "#,
-        )
-        .bind(sanitized_html)
-        .bind(content_json)
-        .bind(entry_id)
-        .bind(actor_id)
-        .bind(expected_version)
-        .fetch_optional(self.pool)
-        .await?;
+        let updated = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_04)
+            .bind(sanitized_html)
+            .bind(content_json)
+            .bind(entry_id)
+            .bind(actor_id)
+            .bind(expected_version)
+            .fetch_optional(self.pool)
+            .await?;
 
         let Some(updated) = updated else {
             let current = self
@@ -473,35 +397,12 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::EntryLocked);
         }
 
-        let published = sqlx::query_as::<_, DiaryEntry>(
-            r#"
-            UPDATE diary_entries
-            SET status = 'published',
-                published_at = COALESCE(published_at, NOW()),
-                version = version + 1
-            WHERE id = $1
-              AND user_id = $2
-              AND version = $3
-              AND status <> 'locked'
-            RETURNING
-                id,
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version,
-                published_at,
-                locked_at,
-                created_at,
-                updated_at
-            "#,
-        )
-        .bind(entry_id)
-        .bind(actor_id)
-        .bind(expected_version)
-        .fetch_optional(self.pool)
-        .await?;
+        let published = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_05)
+            .bind(entry_id)
+            .bind(actor_id)
+            .bind(expected_version)
+            .fetch_optional(self.pool)
+            .await?;
 
         let Some(published) = published else {
             let current = self
@@ -547,13 +448,11 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::CannotDeleteNonDraft);
         }
 
-        sqlx::query(
-            "DELETE FROM diary_entries WHERE id = $1 AND user_id = $2 AND status = 'draft'",
-        )
-        .bind(entry_id)
-        .bind(actor_id)
-        .execute(self.pool)
-        .await?;
+        daylog_db::diary::query(daylog_db::diary::SQL_DIARY_06)
+            .bind(entry_id)
+            .bind(actor_id)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -561,26 +460,11 @@ impl<'a> DiaryService<'a> {
         &self,
         entry_id: Uuid,
     ) -> Result<Vec<DiaryEntryVersion>, DiaryError> {
-        let rows = sqlx::query_as::<_, DiaryEntryVersion>(
-            r#"
-            SELECT
-                id,
-                diary_entry_id,
-                version_number,
-                content_snapshot,
-                content_json_snapshot,
-                edited_by,
-                edit_reason,
-                created_at,
-                updated_at
-            FROM diary_entry_versions
-            WHERE diary_entry_id = $1
-            ORDER BY version_number ASC
-            "#,
-        )
-        .bind(entry_id)
-        .fetch_all(self.pool)
-        .await?;
+        let rows =
+            daylog_db::diary::query_as::<_, DiaryEntryVersion>(daylog_db::diary::SQL_DIARY_07)
+                .bind(entry_id)
+                .fetch_all(self.pool)
+                .await?;
         Ok(rows)
     }
 
@@ -598,20 +482,11 @@ impl<'a> DiaryService<'a> {
         // Once `local_today` is at least `entry_date + 2 days`, `entry_date <= local_today - 2 days` locks.
         let lock_cutoff_date = local_today - Duration::days(2);
 
-        let result = sqlx::query(
-            r#"
-            UPDATE diary_entries
-            SET status = 'locked',
-                locked_at = $1,
-                version = version + 1
-            WHERE status = 'published'
-              AND entry_date <= $2
-            "#,
-        )
-        .bind(now)
-        .bind(lock_cutoff_date)
-        .execute(self.pool)
-        .await?;
+        let result = daylog_db::diary::query(daylog_db::diary::SQL_DIARY_08)
+            .bind(now)
+            .bind(lock_cutoff_date)
+            .execute(self.pool)
+            .await?;
 
         Ok(result.rows_affected())
     }
@@ -627,31 +502,11 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::UnlockReasonRequired);
         }
 
-        let unlocked = sqlx::query_as::<_, DiaryEntry>(
-            r#"
-            UPDATE diary_entries
-            SET status = 'published',
-                locked_at = NULL,
-                version = version + 1
-            WHERE id = $1 AND status = 'locked'
-            RETURNING
-                id,
-                user_id,
-                entry_date,
-                content_html,
-                content_json,
-                status,
-                version,
-                published_at,
-                locked_at,
-                created_at,
-                updated_at
-            "#,
-        )
-        .bind(entry_id)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(DiaryError::NotFound)?;
+        let unlocked = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_09)
+            .bind(entry_id)
+            .fetch_optional(self.pool)
+            .await?
+            .ok_or(DiaryError::NotFound)?;
 
         let audit = AuditLogRepository::new(self.pool);
         audit

@@ -275,7 +275,7 @@ impl<'a> CollaborationService<'a> {
 
     async fn load_subject(&self, user_id: Uuid) -> Result<Subject, CollaborationError> {
         let user_status: Option<String> =
-            sqlx::query_scalar("SELECT status FROM users WHERE id = $1")
+            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_01)
                 .bind(user_id)
                 .fetch_optional(self.pool)
                 .await?;
@@ -288,18 +288,11 @@ impl<'a> CollaborationService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> = sqlx::query_as(
-            r#"
-            SELECT role_code, scope_type, scope_target_id
-            FROM user_roles
-            WHERE user_id = $1
-              AND is_active = TRUE
-              AND revoked_at IS NULL
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let role_rows: Vec<(String, String, Option<Uuid>)> =
+            daylog_db::collaboration::query_as(daylog_db::collaboration::SQL_COLLABORATION_02)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -311,17 +304,11 @@ impl<'a> CollaborationService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let team_ids: Vec<Uuid> =
+            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_03)
+                .bind(user_id)
+                .fetch_all(self.pool)
+                .await?;
         let active_team_ids: HashSet<Uuid> = team_ids.into_iter().collect();
 
         #[derive(FromRow)]
@@ -332,11 +319,8 @@ impl<'a> CollaborationService<'a> {
             effective_to: Option<DateTime<Utc>>,
         }
 
-        let edge_rows = sqlx::query_as::<_, ReportingEdgeRow>(
-            r#"
-            SELECT employee_id, manager_id, effective_from, effective_to
-            FROM reporting_relationships
-            "#,
+        let edge_rows = daylog_db::collaboration::query_as::<_, ReportingEdgeRow>(
+            daylog_db::collaboration::SQL_COLLABORATION_04,
         )
         .fetch_all(self.pool)
         .await?;
@@ -365,17 +349,11 @@ impl<'a> CollaborationService<'a> {
         &self,
         diary_entry_id: Uuid,
     ) -> Result<DiaryResource, CollaborationError> {
-        let entry_row: Option<(Uuid, String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
-            r#"
-            SELECT de.user_id, de.status, u.primary_branch_id, u.primary_dept_id
-            FROM diary_entries de
-            INNER JOIN users u ON u.id = de.user_id
-            WHERE de.id = $1
-            "#,
-        )
-        .bind(diary_entry_id)
-        .fetch_optional(self.pool)
-        .await?;
+        let entry_row: Option<(Uuid, String, Option<Uuid>, Option<Uuid>)> =
+            daylog_db::collaboration::query_as(daylog_db::collaboration::SQL_COLLABORATION_05)
+                .bind(diary_entry_id)
+                .fetch_optional(self.pool)
+                .await?;
 
         let Some((owner_id, status_str, owner_branch_id, owner_dept_id)) = entry_row else {
             return Err(CollaborationError::NotFound);
@@ -388,17 +366,11 @@ impl<'a> CollaborationService<'a> {
             _ => DiaryStatus::Locked,
         };
 
-        let owner_teams: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT tm.team_id
-            FROM team_memberships tm
-            INNER JOIN teams t ON t.id = tm.team_id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            "#,
-        )
-        .bind(owner_id)
-        .fetch_all(self.pool)
-        .await?;
+        let owner_teams: Vec<Uuid> =
+            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_06)
+                .bind(owner_id)
+                .fetch_all(self.pool)
+                .await?;
 
         Ok(DiaryResource {
             owner_id,
@@ -468,24 +440,14 @@ impl<'a> CollaborationService<'a> {
 
         let mut tx = self.pool.begin().await?;
         if input.is_default {
-            sqlx::query(
-                r#"
-                UPDATE diary_templates
-                SET is_default = FALSE
-                WHERE org_unit_id = $1 AND is_default = TRUE AND is_active = TRUE
-                "#,
-            )
-            .bind(input.org_unit_id)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_07)
+                .bind(input.org_unit_id)
+                .execute(&mut *tx)
+                .await?;
         }
 
-        let created = sqlx::query_as::<_, DiaryTemplate>(
-            r#"
-            INSERT INTO diary_templates (org_unit_id, name, schema_json, is_default, created_by)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, org_unit_id, name, schema_json, is_default, is_active, created_by, created_at, updated_at
-            "#,
+        let created = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
+            daylog_db::collaboration::SQL_COLLABORATION_08,
         )
         .bind(input.org_unit_id)
         .bind(name)
@@ -503,13 +465,8 @@ impl<'a> CollaborationService<'a> {
         &self,
         org_unit_id: Uuid,
     ) -> Result<Vec<DiaryTemplate>, CollaborationError> {
-        let rows = sqlx::query_as::<_, DiaryTemplate>(
-            r#"
-            SELECT id, org_unit_id, name, schema_json, is_default, is_active, created_by, created_at, updated_at
-            FROM diary_templates
-            WHERE org_unit_id = $1 AND is_active = TRUE
-            ORDER BY is_default DESC, created_at DESC
-            "#,
+        let rows = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
+            daylog_db::collaboration::SQL_COLLABORATION_09,
         )
         .bind(org_unit_id)
         .fetch_all(self.pool)
@@ -523,12 +480,8 @@ impl<'a> CollaborationService<'a> {
         input: UpdateDiaryTemplate,
     ) -> Result<DiaryTemplate, CollaborationError> {
         let mut tx = self.pool.begin().await?;
-        let existing = sqlx::query_as::<_, DiaryTemplate>(
-            r#"
-            SELECT id, org_unit_id, name, schema_json, is_default, is_active, created_by, created_at, updated_at
-            FROM diary_templates
-            WHERE id = $1 AND is_active = TRUE
-            "#,
+        let existing = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
+            daylog_db::collaboration::SQL_COLLABORATION_10,
         )
         .bind(template_id)
         .fetch_optional(&mut *tx)
@@ -551,26 +504,15 @@ impl<'a> CollaborationService<'a> {
         let new_default = input.is_default.unwrap_or(existing.is_default);
 
         if new_default && !existing.is_default {
-            sqlx::query(
-                r#"
-                UPDATE diary_templates
-                SET is_default = FALSE
-                WHERE org_unit_id = $1 AND id <> $2 AND is_default = TRUE AND is_active = TRUE
-                "#,
-            )
-            .bind(existing.org_unit_id)
-            .bind(template_id)
-            .execute(&mut *tx)
-            .await?;
+            daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_11)
+                .bind(existing.org_unit_id)
+                .bind(template_id)
+                .execute(&mut *tx)
+                .await?;
         }
 
-        let updated = sqlx::query_as::<_, DiaryTemplate>(
-            r#"
-            UPDATE diary_templates
-            SET name = $2, schema_json = $3, is_default = $4
-            WHERE id = $1
-            RETURNING id, org_unit_id, name, schema_json, is_default, is_active, created_by, created_at, updated_at
-            "#,
+        let updated = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
+            daylog_db::collaboration::SQL_COLLABORATION_12,
         )
         .bind(template_id)
         .bind(new_name)
@@ -584,16 +526,10 @@ impl<'a> CollaborationService<'a> {
     }
 
     pub async fn delete_template(&self, template_id: Uuid) -> Result<(), CollaborationError> {
-        let res = sqlx::query(
-            r#"
-            UPDATE diary_templates
-            SET is_active = FALSE, is_default = FALSE
-            WHERE id = $1 AND is_active = TRUE
-            "#,
-        )
-        .bind(template_id)
-        .execute(self.pool)
-        .await?;
+        let res = daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_13)
+            .bind(template_id)
+            .execute(self.pool)
+            .await?;
 
         if res.rows_affected() == 0 {
             return Err(CollaborationError::NotFound);
@@ -608,7 +544,7 @@ impl<'a> CollaborationService<'a> {
         user_id: Uuid,
     ) -> Result<Option<DiaryTemplate>, CollaborationError> {
         let dept_id: Option<Uuid> =
-            sqlx::query_scalar("SELECT primary_dept_id FROM users WHERE id = $1")
+            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_14)
                 .bind(user_id)
                 .fetch_optional(self.pool)
                 .await?
@@ -618,14 +554,8 @@ impl<'a> CollaborationService<'a> {
             return Ok(None);
         };
 
-        let tpl = sqlx::query_as::<_, DiaryTemplate>(
-            r#"
-            SELECT id, org_unit_id, name, schema_json, is_default, is_active, created_by, created_at, updated_at
-            FROM diary_templates
-            WHERE org_unit_id = $1 AND is_active = TRUE
-            ORDER BY is_default DESC, created_at DESC
-            LIMIT 1
-            "#,
+        let tpl = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
+            daylog_db::collaboration::SQL_COLLABORATION_15,
         )
         .bind(org_unit_id)
         .fetch_optional(self.pool)
@@ -657,12 +587,11 @@ impl<'a> CollaborationService<'a> {
         }
         validate_attachment_type(file_name, mime_type)?;
 
-        let existing_total: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(size_bytes), 0)::BIGINT FROM attachments WHERE diary_entry_id = $1",
-        )
-        .bind(diary_entry_id)
-        .fetch_one(self.pool)
-        .await?;
+        let existing_total: i64 =
+            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_16)
+                .bind(diary_entry_id)
+                .fetch_one(self.pool)
+                .await?;
 
         let size_bytes = content.len() as i64;
         if existing_total + size_bytes > MAX_ENTRY_ATTACHMENTS_BYTES {
@@ -678,12 +607,8 @@ impl<'a> CollaborationService<'a> {
             .put(&object_path, PutPayload::from_bytes(content))
             .await?;
 
-        let attachment = sqlx::query_as::<_, Attachment>(
-            r#"
-            INSERT INTO attachments (id, diary_entry_id, uploaded_by, file_name, file_key, mime_type, size_bytes)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING id, diary_entry_id, uploaded_by, file_name, file_key, mime_type, size_bytes, created_at
-            "#,
+        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
+            daylog_db::collaboration::SQL_COLLABORATION_17,
         )
         .bind(attachment_id)
         .bind(diary_entry_id)
@@ -704,12 +629,8 @@ impl<'a> CollaborationService<'a> {
         attachment_id: Uuid,
         ttl_seconds: Option<i64>,
     ) -> Result<SignedAttachmentUrl, CollaborationError> {
-        let attachment = sqlx::query_as::<_, Attachment>(
-            r#"
-            SELECT id, diary_entry_id, uploaded_by, file_name, file_key, mime_type, size_bytes, created_at
-            FROM attachments
-            WHERE id = $1
-            "#,
+        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
+            daylog_db::collaboration::SQL_COLLABORATION_18,
         )
         .bind(attachment_id)
         .fetch_optional(self.pool)
@@ -751,12 +672,8 @@ impl<'a> CollaborationService<'a> {
             return Err(CollaborationError::InvalidOrExpiredSignedUrl);
         }
 
-        let attachment = sqlx::query_as::<_, Attachment>(
-            r#"
-            SELECT id, diary_entry_id, uploaded_by, file_name, file_key, mime_type, size_bytes, created_at
-            FROM attachments
-            WHERE id = $1
-            "#,
+        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
+            daylog_db::collaboration::SQL_COLLABORATION_19,
         )
         .bind(attachment_id)
         .fetch_optional(self.pool)
@@ -792,13 +709,8 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let tag = sqlx::query_as::<_, DiaryTag>(
-            r#"
-            INSERT INTO tags (diary_entry_id, author_id, tag_name)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (diary_entry_id, tag_name) DO UPDATE SET tag_name = EXCLUDED.tag_name
-            RETURNING id, diary_entry_id, author_id, tag_name, created_at
-            "#,
+        let tag = daylog_db::collaboration::query_as::<_, DiaryTag>(
+            daylog_db::collaboration::SQL_COLLABORATION_20,
         )
         .bind(diary_entry_id)
         .bind(actor_id)
@@ -819,7 +731,7 @@ impl<'a> CollaborationService<'a> {
             .await?;
 
         let normalized = tag_name.trim().to_ascii_lowercase();
-        sqlx::query("DELETE FROM tags WHERE diary_entry_id = $1 AND tag_name = $2")
+        daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_21)
             .bind(diary_entry_id)
             .bind(normalized)
             .execute(self.pool)
@@ -835,13 +747,8 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = sqlx::query_as::<_, DiaryTag>(
-            r#"
-            SELECT id, diary_entry_id, author_id, tag_name, created_at
-            FROM tags
-            WHERE diary_entry_id = $1
-            ORDER BY tag_name ASC
-            "#,
+        let rows = daylog_db::collaboration::query_as::<_, DiaryTag>(
+            daylog_db::collaboration::SQL_COLLABORATION_22,
         )
         .bind(diary_entry_id)
         .fetch_all(self.pool)
@@ -870,12 +777,8 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let comment = sqlx::query_as::<_, DiaryComment>(
-            r#"
-            INSERT INTO comments (diary_entry_id, author_id, body)
-            VALUES ($1, $2, $3)
-            RETURNING id, diary_entry_id, author_id, body, created_at, updated_at
-            "#,
+        let comment = daylog_db::collaboration::query_as::<_, DiaryComment>(
+            daylog_db::collaboration::SQL_COLLABORATION_23,
         )
         .bind(diary_entry_id)
         .bind(actor_id)
@@ -917,18 +820,8 @@ impl<'a> CollaborationService<'a> {
 
         for token in tokens {
             let lowered = token.to_ascii_lowercase();
-            let candidate_id: Option<Uuid> = sqlx::query_scalar(
-                r#"
-                SELECT id
-                FROM users
-                WHERE status = 'active'
-                  AND (
-                      LOWER(nik) = $1
-                      OR LOWER(email) = $1
-                      OR LOWER(SPLIT_PART(email, '@', 1)) = $1
-                  )
-                LIMIT 1
-                "#,
+            let candidate_id: Option<Uuid> = daylog_db::collaboration::query_scalar(
+                daylog_db::collaboration::SQL_COLLABORATION_24,
             )
             .bind(&lowered)
             .fetch_optional(self.pool)
@@ -950,19 +843,13 @@ impl<'a> CollaborationService<'a> {
             )
             .is_ok()
             {
-                sqlx::query(
-                    r#"
-                    INSERT INTO mention_notification_events
-                        (diary_entry_id, comment_id, actor_id, mentioned_user_id, status)
-                    VALUES ($1, $2, $3, $4, 'pending')
-                    "#,
-                )
-                .bind(diary_entry_id)
-                .bind(comment_id)
-                .bind(actor_id)
-                .bind(target_user_id)
-                .execute(self.pool)
-                .await?;
+                daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_25)
+                    .bind(diary_entry_id)
+                    .bind(comment_id)
+                    .bind(actor_id)
+                    .bind(target_user_id)
+                    .execute(self.pool)
+                    .await?;
                 notified.push(target_user_id);
             }
         }
@@ -978,13 +865,8 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = sqlx::query_as::<_, DiaryComment>(
-            r#"
-            SELECT id, diary_entry_id, author_id, body, created_at, updated_at
-            FROM comments
-            WHERE diary_entry_id = $1
-            ORDER BY created_at ASC
-            "#,
+        let rows = daylog_db::collaboration::query_as::<_, DiaryComment>(
+            daylog_db::collaboration::SQL_COLLABORATION_26,
         )
         .bind(diary_entry_id)
         .fetch_all(self.pool)
@@ -1008,13 +890,8 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let reaction = sqlx::query_as::<_, DiaryReaction>(
-            r#"
-            INSERT INTO reactions (diary_entry_id, author_id, emoji)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (diary_entry_id, author_id, emoji) DO UPDATE SET emoji = EXCLUDED.emoji
-            RETURNING id, diary_entry_id, author_id, emoji, created_at
-            "#,
+        let reaction = daylog_db::collaboration::query_as::<_, DiaryReaction>(
+            daylog_db::collaboration::SQL_COLLABORATION_27,
         )
         .bind(diary_entry_id)
         .bind(actor_id)
@@ -1034,14 +911,12 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::CommentOrReactDiary)
             .await?;
 
-        sqlx::query(
-            "DELETE FROM reactions WHERE diary_entry_id = $1 AND author_id = $2 AND emoji = $3",
-        )
-        .bind(diary_entry_id)
-        .bind(actor_id)
-        .bind(emoji.trim())
-        .execute(self.pool)
-        .await?;
+        daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_28)
+            .bind(diary_entry_id)
+            .bind(actor_id)
+            .bind(emoji.trim())
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -1053,13 +928,8 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = sqlx::query_as::<_, DiaryReaction>(
-            r#"
-            SELECT id, diary_entry_id, author_id, emoji, created_at
-            FROM reactions
-            WHERE diary_entry_id = $1
-            ORDER BY created_at ASC
-            "#,
+        let rows = daylog_db::collaboration::query_as::<_, DiaryReaction>(
+            daylog_db::collaboration::SQL_COLLABORATION_29,
         )
         .bind(diary_entry_id)
         .fetch_all(self.pool)
@@ -1071,13 +941,8 @@ impl<'a> CollaborationService<'a> {
         &self,
         diary_entry_id: Uuid,
     ) -> Result<Vec<MentionNotificationEvent>, CollaborationError> {
-        let rows = sqlx::query_as::<_, MentionNotificationEvent>(
-            r#"
-            SELECT id, diary_entry_id, comment_id, actor_id, mentioned_user_id, status, created_at
-            FROM mention_notification_events
-            WHERE diary_entry_id = $1
-            ORDER BY created_at ASC
-            "#,
+        let rows = daylog_db::collaboration::query_as::<_, MentionNotificationEvent>(
+            daylog_db::collaboration::SQL_COLLABORATION_30,
         )
         .bind(diary_entry_id)
         .fetch_all(self.pool)

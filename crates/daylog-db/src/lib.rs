@@ -1,6 +1,18 @@
 #![deny(clippy::unwrap_used)]
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+pub mod ai;
+pub mod audit;
+pub mod collaboration;
+pub mod comparator;
+pub mod diary;
+pub mod integrations;
+pub mod mcp;
+pub mod notifications;
+pub mod org;
+pub mod search;
+pub mod users;
+
 use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
 use sqlx::migrate::Migrator;

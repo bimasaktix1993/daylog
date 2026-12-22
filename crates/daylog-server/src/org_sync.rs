@@ -163,21 +163,12 @@ impl<'a> NusaworkSyncService<'a> {
         external_id: &str,
         name: &str,
     ) -> Result<Uuid, OrgSyncError> {
-        let id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO organizational_units (external_id, type, name, status)
-            VALUES ($1, $2, $3, 'active')
-            ON CONFLICT (type, external_id) DO UPDATE SET
-                name = EXCLUDED.name,
-                status = 'active'
-            RETURNING id
-            "#,
-        )
-        .bind(external_id)
-        .bind(unit_type)
-        .bind(name)
-        .fetch_one(self.pool)
-        .await?;
+        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_01)
+            .bind(external_id)
+            .bind(unit_type)
+            .bind(name)
+            .fetch_one(self.pool)
+            .await?;
         Ok(id)
     }
 
@@ -191,30 +182,16 @@ impl<'a> NusaworkSyncService<'a> {
             SyncStatus::Degraded => "degraded",
             SyncStatus::Failed => "failed",
         };
-        sqlx::query(
-            r#"
-            INSERT INTO nusawork_sync_runs (
-                trigger_kind,
-                status,
-                employees_synced,
-                employees_deactivated,
-                leaves_synced,
-                presences_synced,
-                error_summary,
-                finished_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-            "#,
-        )
-        .bind(trigger.as_str())
-        .bind(status_str)
-        .bind(report.employees_synced)
-        .bind(report.employees_deactivated)
-        .bind(report.leaves_synced)
-        .bind(report.presences_synced)
-        .bind(&report.error_summary)
-        .execute(self.pool)
-        .await?;
+        daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_02)
+            .bind(trigger.as_str())
+            .bind(status_str)
+            .bind(report.employees_synced)
+            .bind(report.employees_deactivated)
+            .bind(report.leaves_synced)
+            .bind(report.presences_synced)
+            .bind(&report.error_summary)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 
@@ -246,11 +223,10 @@ impl<'a> NusaworkSyncService<'a> {
         let mut employees_deactivated = 0i32;
 
         // Preload existing nusawork external_id mappings so incremental syncs can resolve managers/leaves.
-        let existing_mappings: Vec<(String, Uuid)> = sqlx::query_as(
-            "SELECT provider_subject, user_id FROM user_identities WHERE provider = 'nusawork'",
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let existing_mappings: Vec<(String, Uuid)> =
+            daylog_db::org::query_as(daylog_db::org::SQL_ORG_SYNC_03)
+                .fetch_all(self.pool)
+                .await?;
         for (ext_id, uid) in existing_mappings {
             ext_to_user_id.insert(ext_id, uid);
         }
@@ -275,76 +251,36 @@ impl<'a> NusaworkSyncService<'a> {
             let tz = emp.timezone.as_deref().unwrap_or("Asia/Jakarta");
 
             let user_id = if let Some(&existing_uid) = ext_to_user_id.get(&emp.external_id) {
-                sqlx::query(
-                    r#"
-                    UPDATE users
-                    SET nik = $2,
-                        email = $3,
-                        full_name = $4,
-                        job_title = $5,
-                        timezone = $6,
-                        primary_branch_id = COALESCE($7, primary_branch_id),
-                        primary_dept_id = COALESCE($8, primary_dept_id)
-                    WHERE id = $1
-                    "#,
-                )
-                .bind(existing_uid)
-                .bind(&emp.nik)
-                .bind(emp.email.to_ascii_lowercase())
-                .bind(&emp.full_name)
-                .bind(&emp.job_title)
-                .bind(tz)
-                .bind(branch_id)
-                .bind(dept_id)
-                .execute(self.pool)
-                .await?;
+                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_04)
+                    .bind(existing_uid)
+                    .bind(&emp.nik)
+                    .bind(emp.email.to_ascii_lowercase())
+                    .bind(&emp.full_name)
+                    .bind(&emp.job_title)
+                    .bind(tz)
+                    .bind(branch_id)
+                    .bind(dept_id)
+                    .execute(self.pool)
+                    .await?;
                 existing_uid
             } else {
-                let uid: Uuid = sqlx::query_scalar(
-                    r#"
-                    INSERT INTO users (
-                        nik,
-                        email,
-                        full_name,
-                        job_title,
-                        status,
-                        timezone,
-                        primary_branch_id,
-                        primary_dept_id
-                    )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                    ON CONFLICT (nik) DO UPDATE SET
-                        email = EXCLUDED.email,
-                        full_name = EXCLUDED.full_name,
-                        job_title = EXCLUDED.job_title,
-                        timezone = EXCLUDED.timezone,
-                        primary_branch_id = COALESCE(EXCLUDED.primary_branch_id, users.primary_branch_id),
-                        primary_dept_id = COALESCE(EXCLUDED.primary_dept_id, users.primary_dept_id)
-                    RETURNING id
-                    "#,
-                )
-                .bind(&emp.nik)
-                .bind(emp.email.to_ascii_lowercase())
-                .bind(&emp.full_name)
-                .bind(&emp.job_title)
-                .bind(normalized_status)
-                .bind(tz)
-                .bind(branch_id)
-                .bind(dept_id)
-                .fetch_one(self.pool)
-                .await?;
+                let uid: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_05)
+                    .bind(&emp.nik)
+                    .bind(emp.email.to_ascii_lowercase())
+                    .bind(&emp.full_name)
+                    .bind(&emp.job_title)
+                    .bind(normalized_status)
+                    .bind(tz)
+                    .bind(branch_id)
+                    .bind(dept_id)
+                    .fetch_one(self.pool)
+                    .await?;
 
-                sqlx::query(
-                    r#"
-                    INSERT INTO user_identities (user_id, provider, provider_subject, is_active)
-                    VALUES ($1, 'nusawork', $2, TRUE)
-                    ON CONFLICT (provider, provider_subject) DO NOTHING
-                    "#,
-                )
-                .bind(uid)
-                .bind(&emp.external_id)
-                .execute(self.pool)
-                .await?;
+                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_06)
+                    .bind(uid)
+                    .bind(&emp.external_id)
+                    .execute(self.pool)
+                    .await?;
 
                 ext_to_user_id.insert(emp.external_id.clone(), uid);
                 uid
@@ -354,7 +290,7 @@ impl<'a> NusaworkSyncService<'a> {
                 auth_service.deactivate_user(user_id).await?;
                 employees_deactivated += 1;
             } else {
-                sqlx::query("UPDATE users SET status = 'active' WHERE id = $1")
+                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_07)
                     .bind(user_id)
                     .execute(self.pool)
                     .await?;
@@ -374,74 +310,38 @@ impl<'a> NusaworkSyncService<'a> {
                 .and_then(|mgr_ext| ext_to_user_id.get(mgr_ext).copied())
                 .filter(|&mgr_id| mgr_id != employee_id);
 
-            let current_active: Option<(Uuid, Uuid)> = sqlx::query_as(
-                r#"
-                SELECT id, manager_id
-                FROM reporting_relationships
-                WHERE employee_id = $1
-                  AND relationship_type = 'direct'
-                  AND source = 'nusawork'
-                  AND effective_to IS NULL
-                ORDER BY effective_from DESC
-                LIMIT 1
-                "#,
-            )
-            .bind(employee_id)
-            .fetch_optional(self.pool)
-            .await?;
+            let current_active: Option<(Uuid, Uuid)> =
+                daylog_db::org::query_as(daylog_db::org::SQL_ORG_SYNC_08)
+                    .bind(employee_id)
+                    .fetch_optional(self.pool)
+                    .await?;
 
             match (current_active, new_manager_id) {
                 (Some((_, cur_mgr)), Some(new_mgr)) if cur_mgr == new_mgr => {}
                 (Some((rel_id, _)), Some(new_mgr)) => {
-                    sqlx::query(
-                        "UPDATE reporting_relationships SET effective_to = NOW() WHERE id = $1",
-                    )
-                    .bind(rel_id)
-                    .execute(self.pool)
-                    .await?;
+                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_09)
+                        .bind(rel_id)
+                        .execute(self.pool)
+                        .await?;
 
-                    sqlx::query(
-                        r#"
-                        INSERT INTO reporting_relationships (
-                            employee_id,
-                            manager_id,
-                            relationship_type,
-                            source,
-                            effective_from
-                        )
-                        VALUES ($1, $2, 'direct', 'nusawork', NOW())
-                        "#,
-                    )
-                    .bind(employee_id)
-                    .bind(new_mgr)
-                    .execute(self.pool)
-                    .await?;
+                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_10)
+                        .bind(employee_id)
+                        .bind(new_mgr)
+                        .execute(self.pool)
+                        .await?;
                 }
                 (Some((rel_id, _)), None) => {
-                    sqlx::query(
-                        "UPDATE reporting_relationships SET effective_to = NOW() WHERE id = $1",
-                    )
-                    .bind(rel_id)
-                    .execute(self.pool)
-                    .await?;
+                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_11)
+                        .bind(rel_id)
+                        .execute(self.pool)
+                        .await?;
                 }
                 (None, Some(new_mgr)) => {
-                    sqlx::query(
-                        r#"
-                        INSERT INTO reporting_relationships (
-                            employee_id,
-                            manager_id,
-                            relationship_type,
-                            source,
-                            effective_from
-                        )
-                        VALUES ($1, $2, 'direct', 'nusawork', NOW())
-                        "#,
-                    )
-                    .bind(employee_id)
-                    .bind(new_mgr)
-                    .execute(self.pool)
-                    .await?;
+                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_12)
+                        .bind(employee_id)
+                        .bind(new_mgr)
+                        .execute(self.pool)
+                        .await?;
                 }
                 (None, None) => {}
             }
@@ -451,20 +351,13 @@ impl<'a> NusaworkSyncService<'a> {
         let mut leaves_synced = 0i32;
         for leave in &snapshot.leaves {
             if let Some(&user_id) = ext_to_user_id.get(&leave.employee_external_id) {
-                sqlx::query(
-                    r#"
-                    INSERT INTO leave_records (user_id, leave_date, leave_type, status, source)
-                    VALUES ($1, $2, $3, $4, 'nusawork')
-                    ON CONFLICT (user_id, leave_date, leave_type) DO UPDATE SET
-                        status = EXCLUDED.status
-                    "#,
-                )
-                .bind(user_id)
-                .bind(leave.leave_date)
-                .bind(&leave.leave_type)
-                .bind(&leave.status)
-                .execute(self.pool)
-                .await?;
+                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_13)
+                    .bind(user_id)
+                    .bind(leave.leave_date)
+                    .bind(&leave.leave_type)
+                    .bind(&leave.status)
+                    .execute(self.pool)
+                    .await?;
                 leaves_synced += 1;
             }
         }
@@ -473,29 +366,14 @@ impl<'a> NusaworkSyncService<'a> {
         let mut presences_synced = 0i32;
         for presence in &snapshot.presences {
             if let Some(&user_id) = ext_to_user_id.get(&presence.employee_external_id) {
-                sqlx::query(
-                    r#"
-                    INSERT INTO presence_records (
-                        user_id,
-                        presence_date,
-                        presence_status,
-                        check_in_at,
-                        check_out_at
-                    )
-                    VALUES ($1, $2, $3, $4, $5)
-                    ON CONFLICT (user_id, presence_date) DO UPDATE SET
-                        presence_status = EXCLUDED.presence_status,
-                        check_in_at = EXCLUDED.check_in_at,
-                        check_out_at = EXCLUDED.check_out_at
-                    "#,
-                )
-                .bind(user_id)
-                .bind(presence.presence_date)
-                .bind(&presence.presence_status)
-                .bind(presence.check_in_at)
-                .bind(presence.check_out_at)
-                .execute(self.pool)
-                .await?;
+                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_14)
+                    .bind(user_id)
+                    .bind(presence.presence_date)
+                    .bind(&presence.presence_status)
+                    .bind(presence.check_in_at)
+                    .bind(presence.check_out_at)
+                    .execute(self.pool)
+                    .await?;
                 presences_synced += 1;
             }
         }
@@ -529,18 +407,12 @@ impl<'a> OrgManagementService<'a> {
         slug: &str,
         description: Option<&str>,
     ) -> Result<Team, OrgSyncError> {
-        let team = sqlx::query_as::<_, Team>(
-            r#"
-            INSERT INTO teams (name, slug, description)
-            VALUES ($1, $2, $3)
-            RETURNING id, name, slug, description, status, created_at, updated_at
-            "#,
-        )
-        .bind(name)
-        .bind(slug)
-        .bind(description)
-        .fetch_one(self.pool)
-        .await?;
+        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_15)
+            .bind(name)
+            .bind(slug)
+            .bind(description)
+            .fetch_one(self.pool)
+            .await?;
         Ok(team)
     }
 
@@ -550,34 +422,20 @@ impl<'a> OrgManagementService<'a> {
         name: &str,
         description: Option<&str>,
     ) -> Result<Team, OrgSyncError> {
-        let team = sqlx::query_as::<_, Team>(
-            r#"
-            UPDATE teams
-            SET name = $2, description = $3
-            WHERE id = $1
-            RETURNING id, name, slug, description, status, created_at, updated_at
-            "#,
-        )
-        .bind(team_id)
-        .bind(name)
-        .bind(description)
-        .fetch_one(self.pool)
-        .await?;
+        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_16)
+            .bind(team_id)
+            .bind(name)
+            .bind(description)
+            .fetch_one(self.pool)
+            .await?;
         Ok(team)
     }
 
     pub async fn archive_team(&self, team_id: Uuid) -> Result<Team, OrgSyncError> {
-        let team = sqlx::query_as::<_, Team>(
-            r#"
-            UPDATE teams
-            SET status = 'archived'
-            WHERE id = $1
-            RETURNING id, name, slug, description, status, created_at, updated_at
-            "#,
-        )
-        .bind(team_id)
-        .fetch_one(self.pool)
-        .await?;
+        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_17)
+            .bind(team_id)
+            .fetch_one(self.pool)
+            .await?;
         Ok(team)
     }
 
@@ -587,18 +445,13 @@ impl<'a> OrgManagementService<'a> {
         user_id: Uuid,
         team_role: &str,
     ) -> Result<TeamMembership, OrgSyncError> {
-        let membership = sqlx::query_as::<_, TeamMembership>(
-            r#"
-            INSERT INTO team_memberships (team_id, user_id, team_role)
-            VALUES ($1, $2, $3)
-            RETURNING id, team_id, user_id, team_role, created_at, updated_at
-            "#,
-        )
-        .bind(team_id)
-        .bind(user_id)
-        .bind(team_role)
-        .fetch_one(self.pool)
-        .await?;
+        let membership =
+            daylog_db::org::query_as::<_, TeamMembership>(daylog_db::org::SQL_ORG_SYNC_18)
+                .bind(team_id)
+                .bind(user_id)
+                .bind(team_role)
+                .fetch_one(self.pool)
+                .await?;
         Ok(membership)
     }
 
@@ -607,7 +460,7 @@ impl<'a> OrgManagementService<'a> {
         team_id: Uuid,
         user_id: Uuid,
     ) -> Result<(), OrgSyncError> {
-        sqlx::query("DELETE FROM team_memberships WHERE team_id = $1 AND user_id = $2")
+        daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_19)
             .bind(team_id)
             .bind(user_id)
             .execute(self.pool)
@@ -616,18 +469,10 @@ impl<'a> OrgManagementService<'a> {
     }
 
     pub async fn list_user_teams(&self, user_id: Uuid) -> Result<Vec<Team>, OrgSyncError> {
-        let teams = sqlx::query_as::<_, Team>(
-            r#"
-            SELECT t.id, t.name, t.slug, t.description, t.status, t.created_at, t.updated_at
-            FROM teams t
-            INNER JOIN team_memberships tm ON tm.team_id = t.id
-            WHERE tm.user_id = $1 AND t.status = 'active'
-            ORDER BY t.name ASC
-            "#,
-        )
-        .bind(user_id)
-        .fetch_all(self.pool)
-        .await?;
+        let teams = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_20)
+            .bind(user_id)
+            .fetch_all(self.pool)
+            .await?;
         Ok(teams)
     }
 
@@ -642,35 +487,14 @@ impl<'a> OrgManagementService<'a> {
             return Err(OrgSyncError::InvalidDateRange);
         }
 
-        let rel = sqlx::query_as::<_, ReportingRelationship>(
-            r#"
-            INSERT INTO reporting_relationships (
-                employee_id,
-                manager_id,
-                relationship_type,
-                source,
-                effective_from,
-                effective_to
-            )
-            VALUES ($1, $2, 'delegation', 'admin_override', $3, $4)
-            RETURNING
-                id,
-                employee_id,
-                manager_id,
-                relationship_type,
-                source,
-                effective_from,
-                effective_to,
-                created_at,
-                updated_at
-            "#,
-        )
-        .bind(employee_id)
-        .bind(delegate_manager_id)
-        .bind(effective_from)
-        .bind(effective_to)
-        .fetch_one(self.pool)
-        .await?;
+        let rel =
+            daylog_db::org::query_as::<_, ReportingRelationship>(daylog_db::org::SQL_ORG_SYNC_21)
+                .bind(employee_id)
+                .bind(delegate_manager_id)
+                .bind(effective_from)
+                .bind(effective_to)
+                .fetch_one(self.pool)
+                .await?;
         Ok(rel)
     }
 
@@ -679,19 +503,11 @@ impl<'a> OrgManagementService<'a> {
         manager_id: Uuid,
         at: DateTime<Utc>,
     ) -> Result<Vec<Uuid>, OrgSyncError> {
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            r#"
-            SELECT DISTINCT employee_id
-            FROM reporting_relationships
-            WHERE manager_id = $1
-              AND effective_from <= $2
-              AND (effective_to IS NULL OR effective_to > $2)
-            "#,
-        )
-        .bind(manager_id)
-        .bind(at)
-        .fetch_all(self.pool)
-        .await?;
+        let ids: Vec<Uuid> = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_22)
+            .bind(manager_id)
+            .bind(at)
+            .fetch_all(self.pool)
+            .await?;
         Ok(ids)
     }
 
@@ -702,23 +518,13 @@ impl<'a> OrgManagementService<'a> {
         is_workday: bool,
         label: Option<&str>,
     ) -> Result<WorkCalendarDay, OrgSyncError> {
-        let day = sqlx::query_as::<_, WorkCalendarDay>(
-            r#"
-            INSERT INTO work_calendars (calendar_date, is_holiday, is_workday, label)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (calendar_date) DO UPDATE SET
-                is_holiday = EXCLUDED.is_holiday,
-                is_workday = EXCLUDED.is_workday,
-                label = EXCLUDED.label
-            RETURNING id, calendar_date, is_holiday, is_workday, label, created_at, updated_at
-            "#,
-        )
-        .bind(calendar_date)
-        .bind(is_holiday)
-        .bind(is_workday)
-        .bind(label)
-        .fetch_one(self.pool)
-        .await?;
+        let day = daylog_db::org::query_as::<_, WorkCalendarDay>(daylog_db::org::SQL_ORG_SYNC_23)
+            .bind(calendar_date)
+            .bind(is_holiday)
+            .bind(is_workday)
+            .bind(label)
+            .fetch_one(self.pool)
+            .await?;
         Ok(day)
     }
 
@@ -727,18 +533,11 @@ impl<'a> OrgManagementService<'a> {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<WorkCalendarDay>, OrgSyncError> {
-        let days = sqlx::query_as::<_, WorkCalendarDay>(
-            r#"
-            SELECT id, calendar_date, is_holiday, is_workday, label, created_at, updated_at
-            FROM work_calendars
-            WHERE calendar_date >= $1 AND calendar_date <= $2
-            ORDER BY calendar_date ASC
-            "#,
-        )
-        .bind(from)
-        .bind(to)
-        .fetch_all(self.pool)
-        .await?;
+        let days = daylog_db::org::query_as::<_, WorkCalendarDay>(daylog_db::org::SQL_ORG_SYNC_24)
+            .bind(from)
+            .bind(to)
+            .fetch_all(self.pool)
+            .await?;
         Ok(days)
     }
 }

@@ -162,23 +162,16 @@ impl SemanticSearchService {
     ) -> Result<Uuid, SemanticSearchError> {
         let id = Uuid::new_v4();
         let vec_f64: Vec<f64> = embedding.iter().map(|v| *v as f64).collect();
-        sqlx::query(
-            r#"
-            INSERT INTO diary_embedding_chunks (
-                id, diary_entry_id, owner_id, entry_date, chunk_text, model_name, embedding_vector
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            "#,
-        )
-        .bind(id)
-        .bind(entry_id)
-        .bind(owner_id)
-        .bind(entry_date)
-        .bind(chunk_text)
-        .bind(model_name)
-        .bind(vec_f64)
-        .execute(&self.pool)
-        .await?;
+        daylog_db::search::query(daylog_db::search::SQL_SEMANTIC_SEARCH_01)
+            .bind(id)
+            .bind(entry_id)
+            .bind(owner_id)
+            .bind(entry_date)
+            .bind(chunk_text)
+            .bind(model_name)
+            .bind(vec_f64)
+            .execute(&self.pool)
+            .await?;
         Ok(id)
     }
 
@@ -195,19 +188,10 @@ impl SemanticSearchService {
             return Ok(Vec::new());
         }
 
-        let rows = sqlx::query(
-            r#"
-            SELECT diary_entry_id, owner_id, entry_date, chunk_text, embedding_vector
-            FROM diary_embedding_chunks
-            WHERE owner_id = ANY($1)
-              AND embedding_vector IS NOT NULL
-            ORDER BY entry_date DESC
-            LIMIT 500
-            "#,
-        )
-        .bind(allowed_owner_ids)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = daylog_db::search::query(daylog_db::search::SQL_SEMANTIC_SEARCH_02)
+            .bind(allowed_owner_ids)
+            .fetch_all(&self.pool)
+            .await?;
 
         let candidates: Vec<SemanticCandidate> = rows
             .into_iter()
