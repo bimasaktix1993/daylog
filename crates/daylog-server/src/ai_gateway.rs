@@ -194,6 +194,7 @@ impl AiGatewayService {
         &self,
         ctx: GenerationContext<'_>,
     ) -> Result<AiGenerationResponse, AiGatewayError> {
+        let ai_started = std::time::Instant::now();
         let completion = match self
             .provider
             .complete(AiCompletionRequest {
@@ -204,8 +205,15 @@ impl AiGatewayService {
             })
             .await
         {
-            Ok(resp) => resp,
+            Ok(resp) => {
+                crate::observability::record_ai_request("ok", ai_started.elapsed().as_secs_f64());
+                resp
+            }
             Err(err) => {
+                crate::observability::record_ai_request(
+                    "error",
+                    ai_started.elapsed().as_secs_f64(),
+                );
                 let msg = match &err {
                     AiProviderError::Timeout => "provider timeout".to_string(),
                     _ => err.to_string(),

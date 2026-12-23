@@ -20,6 +20,8 @@ daylog-integrations = { path = "../daylog-integrations" }
 hex.workspace = true
 hmac.workspace = true
 lettre.workspace = true
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
 object_store.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true

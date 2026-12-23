@@ -159,6 +159,7 @@ pub struct ServerConfig {
     pub session_secret: Option<String>,
     pub default_timezone: String,
     pub cors_allowed_origins: Vec<String>,
+    pub metrics_bearer_token: Option<String>,
     pub google_oidc: Option<GoogleOidcEnvConfig>,
     pub nusawork: Option<NusaworkEnvConfig>,
     pub object_store: ObjectStoreEnvConfig,
@@ -186,6 +187,14 @@ impl fmt::Debug for ServerConfig {
             )
             .field("default_timezone", &self.default_timezone)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
+            .field(
+                "metrics_bearer_token",
+                &self
+                    .metrics_bearer_token
+                    .as_ref()
+                    .map(|_| "[REDACTED]")
+                    .unwrap_or("None"),
+            )
             .field("google_oidc", &self.google_oidc)
             .field("nusawork", &self.nusawork)
             .field("object_store", &self.object_store)
@@ -214,6 +223,7 @@ impl Default for ServerConfig {
             session_secret: None,
             default_timezone: "Asia/Jakarta".to_string(),
             cors_allowed_origins: Vec::new(),
+            metrics_bearer_token: None,
             google_oidc: None,
             nusawork: None,
             object_store: ObjectStoreEnvConfig::default(),
@@ -336,6 +346,8 @@ impl ServerConfig {
             })
             .unwrap_or_default();
 
+        let metrics_bearer_token = non_empty(&get, "METRICS_BEARER_TOKEN");
+
         let default_timezone =
             non_empty(&get, "DAYLOG_TIMEZONE").unwrap_or_else(|| "Asia/Jakarta".to_string());
         if default_timezone.parse::<chrono_tz::Tz>().is_err() {
@@ -441,6 +453,7 @@ impl ServerConfig {
             session_secret,
             default_timezone,
             cors_allowed_origins,
+            metrics_bearer_token,
             google_oidc,
             nusawork,
             object_store,
