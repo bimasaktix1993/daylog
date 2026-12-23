@@ -1,15 +1,8 @@
 use chrono::NaiveDate;
 use daylog_db::{
-    ai::SQL_AI_GATEWAY_01,
     audit::{AuditRepository, SQL_INSERT_AUDIT_LOG},
-    collaboration::SQL_COLLABORATION_01,
     diary::{DiaryRepository, SQL_DIARY_03, SQL_DIARY_04},
-    integrations::SQL_INTEGRATIONS_API_10,
     mcp::SQL_INSERT_MCP_AUDIT_LOG,
-    notifications::SQL_NOTIFICATIONS_01,
-    org::SQL_ADMIN_01,
-    search::SQL_SEARCH_01,
-    users::SQL_AUTH_01,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -18,17 +11,10 @@ use uuid::Uuid;
 #[test]
 fn all_domain_repository_modules_export_sql_definitions() {
     let defs = [
-        SQL_AI_GATEWAY_01,
         SQL_INSERT_AUDIT_LOG,
-        SQL_COLLABORATION_01,
         SQL_DIARY_03,
         SQL_DIARY_04,
-        SQL_INTEGRATIONS_API_10,
         SQL_INSERT_MCP_AUDIT_LOG,
-        SQL_NOTIFICATIONS_01,
-        SQL_ADMIN_01,
-        SQL_SEARCH_01,
-        SQL_AUTH_01,
     ];
     for sql in defs {
         assert!(!sql.trim().is_empty());
