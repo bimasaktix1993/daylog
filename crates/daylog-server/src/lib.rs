@@ -17,6 +17,7 @@ pub mod legacy_migration;
 pub mod mcp_server;
 pub mod middleware;
 pub mod notifications;
+pub mod observability;
 pub mod org_sync;
 pub mod pull_and_push;
 pub mod router;

@@ -11,7 +11,7 @@ use crate::{
     diary::diary_router,
     error::{ErrorBody, ErrorEnvelope},
     external_idp::{external_idp_router, ExternalIdpService},
-    health::health_router,
+    health::{health_router, readyz_router},
     integrations_api::build_integration_router,
     mcp_server::{mcp_router, McpService},
     middleware::{
@@ -20,6 +20,7 @@ use crate::{
         RateLimiters,
     },
     notifications::{notifications_router, NotificationService},
+    observability::{http_metrics_middleware, metrics_router, MetricsState},
     pull_and_push::pull_and_push_router,
     sales_context::build_sales_context_router,
     search::build_search_router,
@@ -52,13 +53,17 @@ pub fn build_app(state: AppState) -> Router {
     let stt_provider = state.stt_provider;
     let crm_config = state.config.crm_config;
     let cors_origins = state.config.cors_allowed_origins;
+    let metrics_bearer_token = state.config.metrics_bearer_token;
     let mcp_state = state.mcp_state;
     let pull_and_push_state = state.pull_and_push_state;
     let rate_limiters = RateLimiters::default();
+    let metrics_state = MetricsState::new(metrics_bearer_token);
 
     Router::new()
         .route("/api/v1/openapi.json", get(openapi_json_handler))
         .merge(health_router())
+        .merge(readyz_router(pool.clone()))
+        .merge(metrics_router(metrics_state))
         .merge(admin_router(AdminService::new(pool.clone())))
         .merge(ai_gateway_router(AiGatewayService::new(
             pool.clone(),
@@ -92,6 +97,7 @@ pub fn build_app(state: AppState) -> Router {
             VoiceConfig::default(),
         )))
         .layer(axum_mw::from_fn(body_limit_middleware))
+        .layer(axum_mw::from_fn(http_metrics_middleware))
         .layer(axum_mw::from_fn_with_state(
             rate_limiters,
             rate_limit_middleware,

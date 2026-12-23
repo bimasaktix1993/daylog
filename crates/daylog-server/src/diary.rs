@@ -201,7 +201,10 @@ async fn http_create_draft(
             req.content_json,
         )
         .await
-        .map_err(|e| e.status_code())?;
+        .map_err(|e| {
+            crate::observability::record_diary_save_error();
+            e.status_code()
+        })?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
 
@@ -223,7 +226,10 @@ async fn http_update_entry(
             req.edit_reason.as_deref(),
         )
         .await
-        .map_err(|e| e.status_code())?;
+        .map_err(|e| {
+            crate::observability::record_diary_save_error();
+            e.status_code()
+        })?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
@@ -238,7 +244,10 @@ async fn http_publish_entry(
     let entry = svc
         .publish(actor_id, entry_id, req.expected_version)
         .await
-        .map_err(|e| e.status_code())?;
+        .map_err(|e| {
+            crate::observability::record_diary_save_error();
+            e.status_code()
+        })?;
     Ok((StatusCode::OK, Json(entry)))
 }
 
@@ -253,7 +262,10 @@ async fn http_admin_unlock(
     let entry = svc
         .admin_unlock(admin_id, entry_id, &req.reason)
         .await
-        .map_err(|e| e.status_code())?;
+        .map_err(|e| {
+            crate::observability::record_diary_save_error();
+            e.status_code()
+        })?;
     Ok((StatusCode::OK, Json(entry)))
 }
 

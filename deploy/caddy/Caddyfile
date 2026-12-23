@@ -11,6 +11,22 @@ daylog.company.co.id {
         -Server
     }
 
+    handle /metrics {
+        respond "Forbidden" 403
+    }
+
+    handle /readyz {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    handle /healthz {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
     handle /api/* {
         reverse_proxy 127.0.0.1:8080 {
             header_up X-Forwarded-Proto https
