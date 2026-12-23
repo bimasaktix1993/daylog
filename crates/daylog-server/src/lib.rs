@@ -25,3 +25,4 @@ pub mod semantic_search;
 pub mod standalone_auth;
 pub mod state;
 pub mod voice;
+pub mod workers;

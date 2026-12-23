@@ -1,4 +1,4 @@
-use std::{future::Future, path::Path, pin::Pin, sync::Arc};
+use std::{fmt, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use daylog_integrations::ai_provider::{
     AiCompletionRequest, AiCompletionResponse, AiProvider, AiProviderConfig, AiProviderError,
@@ -6,6 +6,7 @@ use daylog_integrations::ai_provider::{
 };
 use object_store::{memory::InMemory, ObjectStore};
 use sqlx::PgPool;
+use thiserror::Error;
 
 use crate::{
     mcp_server::McpState,
@@ -14,45 +15,426 @@ use crate::{
     voice::{SttError, SttProvider, SttResult},
 };
 
+/// Deployment runtime mode controlled by `DAYLOG_ENV`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EnvironmentMode {
+    #[default]
+    Development,
+    Production,
+}
+
+/// Structured log output format controlled by `LOG_FORMAT`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogFormat {
+    #[default]
+    Pretty,
+    Json,
+}
+
+/// Fail-fast configuration validation error returned by `ServerConfig::from_env()`.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ConfigError {
+    #[error("missing required environment variable: {0}")]
+    MissingEnv(&'static str),
+    #[error("invalid value for environment variable {key}: {reason}")]
+    InvalidEnv { key: &'static str, reason: String },
+}
+
+/// Optional Google OIDC environment configuration.
+#[derive(Clone)]
+pub struct GoogleOidcEnvConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+}
+
+impl fmt::Debug for GoogleOidcEnvConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GoogleOidcEnvConfig")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"[REDACTED]")
+            .field("redirect_uri", &self.redirect_uri)
+            .finish()
+    }
+}
+
+/// Optional Nusawork HRIS integration configuration.
+#[derive(Clone)]
+pub struct NusaworkEnvConfig {
+    pub base_url: String,
+    pub api_token: String,
+}
+
+impl fmt::Debug for NusaworkEnvConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NusaworkEnvConfig")
+            .field("base_url", &self.base_url)
+            .field("api_token", &"[REDACTED]")
+            .finish()
+    }
+}
+
+/// Object storage configuration (`local` filesystem or `s3`-compatible bucket).
+#[derive(Clone)]
+pub enum ObjectStoreEnvConfig {
+    Local {
+        root: String,
+    },
+    S3 {
+        bucket: String,
+        endpoint: Option<String>,
+        region: String,
+        access_key_id: String,
+        secret_access_key: String,
+    },
+}
+
+impl Default for ObjectStoreEnvConfig {
+    fn default() -> Self {
+        Self::Local {
+            root: "./data/uploads".to_string(),
+        }
+    }
+}
+
+impl fmt::Debug for ObjectStoreEnvConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local { root } => f.debug_struct("Local").field("root", root).finish(),
+            Self::S3 {
+                bucket,
+                endpoint,
+                region,
+                ..
+            } => f
+                .debug_struct("S3")
+                .field("bucket", bucket)
+                .field("endpoint", endpoint)
+                .field("region", region)
+                .field("access_key_id", &"[REDACTED]")
+                .field("secret_access_key", &"[REDACTED]")
+                .finish(),
+        }
+    }
+}
+
+/// Optional SMTP mailer configuration for `lettre`.
+#[derive(Clone)]
+pub struct SmtpEnvConfig {
+    pub host: String,
+    pub port: u16,
+    pub from: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+
+impl fmt::Debug for SmtpEnvConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmtpEnvConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("from", &self.from)
+            .field("username", &self.username)
+            .field(
+                "password",
+                &self
+                    .password
+                    .as_ref()
+                    .map(|_| "[REDACTED]")
+                    .unwrap_or("None"),
+            )
+            .finish()
+    }
+}
+
 /// Server runtime configuration loaded from environment variables (`.env`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ServerConfig {
+    pub env: EnvironmentMode,
+    pub log_format: LogFormat,
     pub host: String,
     pub port: u16,
     pub database_url: String,
+    pub db_max_connections: u32,
+    pub session_secret: Option<String>,
+    pub default_timezone: String,
+    pub google_oidc: Option<GoogleOidcEnvConfig>,
+    pub nusawork: Option<NusaworkEnvConfig>,
+    pub object_store: ObjectStoreEnvConfig,
+    pub smtp: Option<SmtpEnvConfig>,
     pub ai_provider: Option<AiProviderConfig>,
     pub crm_config: Option<CrmClientConfig>,
+}
+
+impl fmt::Debug for ServerConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServerConfig")
+            .field("env", &self.env)
+            .field("log_format", &self.log_format)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("database_url", &"[REDACTED]")
+            .field("db_max_connections", &self.db_max_connections)
+            .field(
+                "session_secret",
+                &self
+                    .session_secret
+                    .as_ref()
+                    .map(|_| "[REDACTED]")
+                    .unwrap_or("None"),
+            )
+            .field("default_timezone", &self.default_timezone)
+            .field("google_oidc", &self.google_oidc)
+            .field("nusawork", &self.nusawork)
+            .field("object_store", &self.object_store)
+            .field("smtp", &self.smtp)
+            .field(
+                "ai_provider",
+                &self.ai_provider.as_ref().map(|_| "[CONFIGURED]"),
+            )
+            .field(
+                "crm_config",
+                &self.crm_config.as_ref().map(|_| "[CONFIGURED]"),
+            )
+            .finish()
+    }
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            env: EnvironmentMode::Development,
+            log_format: LogFormat::Pretty,
             host: "0.0.0.0".to_string(),
             port: 8080,
             database_url: "postgres://daylog:daylog@localhost:5432/daylog".to_string(),
+            db_max_connections: 10,
+            session_secret: None,
+            default_timezone: "Asia/Jakarta".to_string(),
+            google_oidc: None,
+            nusawork: None,
+            object_store: ObjectStoreEnvConfig::default(),
+            smtp: None,
             ai_provider: None,
             crm_config: None,
         }
     }
 }
 
-impl ServerConfig {
-    pub fn from_env() -> Self {
-        let host = std::env::var("DAYLOG_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
-        let port = std::env::var("DAYLOG_PORT")
-            .ok()
-            .and_then(|v| v.parse::<u16>().ok())
-            .unwrap_or(8080);
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://daylog:daylog@localhost:5432/daylog".to_string());
+fn non_empty(get: &impl Fn(&str) -> Option<String>, key: &'static str) -> Option<String> {
+    get(key)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
 
-        Self {
+impl ServerConfig {
+    /// Loads and fail-fast validates server configuration from process environment variables.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Loads and fail-fast validates server configuration from an injectable lookup closure.
+    pub fn from_lookup<F>(get: F) -> Result<Self, ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let env = match non_empty(&get, "DAYLOG_ENV")
+            .unwrap_or_else(|| "development".to_string())
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "prod" | "production" => EnvironmentMode::Production,
+            "dev" | "development" | "test" => EnvironmentMode::Development,
+            other => {
+                return Err(ConfigError::InvalidEnv {
+                    key: "DAYLOG_ENV",
+                    reason: format!("expected development|production, got '{other}'"),
+                });
+            }
+        };
+
+        let log_format = match non_empty(&get, "LOG_FORMAT").map(|s| s.to_ascii_lowercase()) {
+            Some(ref s) if s == "json" => LogFormat::Json,
+            Some(ref s) if s == "pretty" => LogFormat::Pretty,
+            Some(other) => {
+                return Err(ConfigError::InvalidEnv {
+                    key: "LOG_FORMAT",
+                    reason: format!("expected json|pretty, got '{other}'"),
+                });
+            }
+            None => match env {
+                EnvironmentMode::Production => LogFormat::Json,
+                EnvironmentMode::Development => LogFormat::Pretty,
+            },
+        };
+
+        let host = non_empty(&get, "DAYLOG_HOST").unwrap_or_else(|| "0.0.0.0".to_string());
+        let port = match non_empty(&get, "DAYLOG_PORT") {
+            Some(raw) => raw.parse::<u16>().map_err(|_| ConfigError::InvalidEnv {
+                key: "DAYLOG_PORT",
+                reason: format!("invalid TCP port '{raw}'"),
+            })?,
+            None => 8080,
+        };
+
+        let database_url = match non_empty(&get, "DATABASE_URL") {
+            Some(url) => {
+                if !(url.starts_with("postgres://") || url.starts_with("postgresql://")) {
+                    return Err(ConfigError::InvalidEnv {
+                        key: "DATABASE_URL",
+                        reason: "must start with postgres:// or postgresql://".to_string(),
+                    });
+                }
+                url
+            }
+            None if env == EnvironmentMode::Production => {
+                return Err(ConfigError::MissingEnv("DATABASE_URL"));
+            }
+            None => "postgres://daylog:daylog@localhost:5432/daylog".to_string(),
+        };
+
+        let db_max_connections = match non_empty(&get, "DATABASE_MAX_CONNECTIONS") {
+            Some(raw) => {
+                let n = raw.parse::<u32>().map_err(|_| ConfigError::InvalidEnv {
+                    key: "DATABASE_MAX_CONNECTIONS",
+                    reason: format!("expected positive integer, got '{raw}'"),
+                })?;
+                if !(1..=200).contains(&n) {
+                    return Err(ConfigError::InvalidEnv {
+                        key: "DATABASE_MAX_CONNECTIONS",
+                        reason: "must be between 1 and 200".to_string(),
+                    });
+                }
+                n
+            }
+            None => 10,
+        };
+
+        let session_secret = non_empty(&get, "SESSION_SECRET");
+        if env == EnvironmentMode::Production {
+            match &session_secret {
+                None => return Err(ConfigError::MissingEnv("SESSION_SECRET")),
+                Some(secret) if secret.len() < 32 => {
+                    return Err(ConfigError::InvalidEnv {
+                        key: "SESSION_SECRET",
+                        reason: "must be at least 32 characters in production".to_string(),
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+
+        let default_timezone =
+            non_empty(&get, "DAYLOG_TIMEZONE").unwrap_or_else(|| "Asia/Jakarta".to_string());
+        if default_timezone.parse::<chrono_tz::Tz>().is_err() {
+            return Err(ConfigError::InvalidEnv {
+                key: "DAYLOG_TIMEZONE",
+                reason: format!("unknown IANA timezone '{default_timezone}'"),
+            });
+        }
+
+        let g_id = non_empty(&get, "GOOGLE_CLIENT_ID");
+        let g_secret = non_empty(&get, "GOOGLE_CLIENT_SECRET");
+        let g_redirect = non_empty(&get, "GOOGLE_REDIRECT_URI");
+        let google_oidc = match (g_id, g_secret, g_redirect) {
+            (None, None, None) => None,
+            (Some(client_id), Some(client_secret), Some(redirect_uri)) => {
+                Some(GoogleOidcEnvConfig {
+                    client_id,
+                    client_secret,
+                    redirect_uri,
+                })
+            }
+            (None, _, _) => return Err(ConfigError::MissingEnv("GOOGLE_CLIENT_ID")),
+            (_, None, _) => return Err(ConfigError::MissingEnv("GOOGLE_CLIENT_SECRET")),
+            (_, _, None) => return Err(ConfigError::MissingEnv("GOOGLE_REDIRECT_URI")),
+        };
+
+        let nw_url = non_empty(&get, "NUSAWORK_BASE_URL");
+        let nw_token = non_empty(&get, "NUSAWORK_API_TOKEN");
+        let nusawork = match (nw_url, nw_token) {
+            (None, None) => None,
+            (Some(base_url), Some(api_token)) => Some(NusaworkEnvConfig {
+                base_url,
+                api_token,
+            }),
+            (None, Some(_)) => return Err(ConfigError::MissingEnv("NUSAWORK_BASE_URL")),
+            (Some(_), None) => return Err(ConfigError::MissingEnv("NUSAWORK_API_TOKEN")),
+        };
+
+        let object_store = match non_empty(&get, "OBJECT_STORE_BACKEND")
+            .unwrap_or_else(|| "local".to_string())
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "local" => ObjectStoreEnvConfig::Local {
+                root: non_empty(&get, "OBJECT_STORE_LOCAL_DIR")
+                    .unwrap_or_else(|| "./data/uploads".to_string()),
+            },
+            "s3" => {
+                let bucket =
+                    non_empty(&get, "S3_BUCKET").ok_or(ConfigError::MissingEnv("S3_BUCKET"))?;
+                let access_key_id = non_empty(&get, "S3_ACCESS_KEY_ID")
+                    .ok_or(ConfigError::MissingEnv("S3_ACCESS_KEY_ID"))?;
+                let secret_access_key = non_empty(&get, "S3_SECRET_ACCESS_KEY")
+                    .ok_or(ConfigError::MissingEnv("S3_SECRET_ACCESS_KEY"))?;
+                let region =
+                    non_empty(&get, "S3_REGION").unwrap_or_else(|| "us-east-1".to_string());
+                let endpoint = non_empty(&get, "S3_ENDPOINT");
+                ObjectStoreEnvConfig::S3 {
+                    bucket,
+                    endpoint,
+                    region,
+                    access_key_id,
+                    secret_access_key,
+                }
+            }
+            other => {
+                return Err(ConfigError::InvalidEnv {
+                    key: "OBJECT_STORE_BACKEND",
+                    reason: format!("expected local|s3, got '{other}'"),
+                });
+            }
+        };
+
+        let smtp = match non_empty(&get, "SMTP_HOST") {
+            None => None,
+            Some(host) => {
+                let port = match non_empty(&get, "SMTP_PORT") {
+                    Some(raw) => raw.parse::<u16>().map_err(|_| ConfigError::InvalidEnv {
+                        key: "SMTP_PORT",
+                        reason: format!("invalid TCP port '{raw}'"),
+                    })?,
+                    None => 587,
+                };
+                let from =
+                    non_empty(&get, "SMTP_FROM").ok_or(ConfigError::MissingEnv("SMTP_FROM"))?;
+                Some(SmtpEnvConfig {
+                    host,
+                    port,
+                    from,
+                    username: non_empty(&get, "SMTP_USERNAME"),
+                    password: non_empty(&get, "SMTP_PASSWORD"),
+                })
+            }
+        };
+
+        Ok(Self {
+            env,
+            log_format,
             host,
             port,
             database_url,
+            db_max_connections,
+            session_secret,
+            default_timezone,
+            google_oidc,
+            nusawork,
+            object_store,
+            smtp,
             ai_provider: None,
             crm_config: None,
-        }
+        })
     }
 
     pub fn bind_addr(&self) -> String {
@@ -165,5 +547,139 @@ impl AppState {
     pub fn with_object_store(mut self, object_store: Arc<dyn ObjectStore>) -> Self {
         self.object_store = object_store;
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        move |key| map.get(key).cloned()
+    }
+
+    #[test]
+    fn development_defaults_succeed_and_use_pretty_logs() {
+        let cfg = ServerConfig::from_lookup(lookup(&[])).unwrap();
+        assert_eq!(cfg.env, EnvironmentMode::Development);
+        assert_eq!(cfg.log_format, LogFormat::Pretty);
+        assert_eq!(cfg.db_max_connections, 10);
+        assert_eq!(cfg.port, 8080);
+    }
+
+    #[test]
+    fn production_requires_database_url_and_long_session_secret() {
+        let err = ServerConfig::from_lookup(lookup(&[("DAYLOG_ENV", "production")])).unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("DATABASE_URL"));
+
+        let err = ServerConfig::from_lookup(lookup(&[
+            ("DAYLOG_ENV", "production"),
+            ("DATABASE_URL", "postgres://u:p@localhost:5432/daylog"),
+        ]))
+        .unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("SESSION_SECRET"));
+
+        let err = ServerConfig::from_lookup(lookup(&[
+            ("DAYLOG_ENV", "production"),
+            ("DATABASE_URL", "postgres://u:p@localhost:5432/daylog"),
+            ("SESSION_SECRET", "too-short"),
+        ]))
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::InvalidEnv {
+                key: "SESSION_SECRET",
+                ..
+            }
+        ));
+
+        let ok = ServerConfig::from_lookup(lookup(&[
+            ("DAYLOG_ENV", "production"),
+            ("DATABASE_URL", "postgres://u:p@localhost:5432/daylog"),
+            (
+                "SESSION_SECRET",
+                "this-is-a-secure-production-secret-at-least-32-chars",
+            ),
+        ]))
+        .unwrap();
+        assert_eq!(ok.log_format, LogFormat::Json);
+    }
+
+    #[test]
+    fn validates_optional_integration_env_groups_fail_fast() {
+        let err =
+            ServerConfig::from_lookup(lookup(&[("DATABASE_MAX_CONNECTIONS", "0")])).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::InvalidEnv {
+                key: "DATABASE_MAX_CONNECTIONS",
+                ..
+            }
+        ));
+
+        let err = ServerConfig::from_lookup(lookup(&[("GOOGLE_CLIENT_ID", "cid")])).unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("GOOGLE_CLIENT_SECRET"));
+
+        let err = ServerConfig::from_lookup(lookup(&[("NUSAWORK_BASE_URL", "https://nw.test")]))
+            .unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("NUSAWORK_API_TOKEN"));
+
+        let err = ServerConfig::from_lookup(lookup(&[("OBJECT_STORE_BACKEND", "s3")])).unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("S3_BUCKET"));
+
+        let err =
+            ServerConfig::from_lookup(lookup(&[("SMTP_HOST", "smtp.example.com")])).unwrap_err();
+        assert_eq!(err, ConfigError::MissingEnv("SMTP_FROM"));
+    }
+
+    #[test]
+    fn debug_output_redacts_all_secrets() {
+        let cfg = ServerConfig::from_lookup(lookup(&[
+            ("DAYLOG_ENV", "production"),
+            (
+                "DATABASE_URL",
+                "postgres://admin:super_db_pass@db:5432/daylog",
+            ),
+            (
+                "SESSION_SECRET",
+                "super_session_secret_value_more_than_32_bytes",
+            ),
+            ("GOOGLE_CLIENT_ID", "google-id"),
+            ("GOOGLE_CLIENT_SECRET", "super_google_secret"),
+            ("GOOGLE_REDIRECT_URI", "https://app.test/callback"),
+            ("NUSAWORK_BASE_URL", "https://nw.test"),
+            ("NUSAWORK_API_TOKEN", "super_nusawork_token"),
+            ("OBJECT_STORE_BACKEND", "s3"),
+            ("S3_BUCKET", "daylog-bucket"),
+            ("S3_ACCESS_KEY_ID", "super_s3_key"),
+            ("S3_SECRET_ACCESS_KEY", "super_s3_secret"),
+            ("SMTP_HOST", "smtp.test"),
+            ("SMTP_FROM", "noreply@test"),
+            ("SMTP_PASSWORD", "super_smtp_pass"),
+        ]))
+        .unwrap();
+
+        let dbg = format!("{cfg:?}");
+        for secret in [
+            "super_db_pass",
+            "super_session_secret_value_more_than_32_bytes",
+            "super_google_secret",
+            "super_nusawork_token",
+            "super_s3_key",
+            "super_s3_secret",
+            "super_smtp_pass",
+        ] {
+            assert!(
+                !dbg.contains(secret),
+                "Debug output leaked secret: {secret}"
+            );
+        }
+        assert!(dbg.contains("[REDACTED]"));
     }
 }
