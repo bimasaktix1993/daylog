@@ -1,5 +1,7 @@
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::str::FromStr;
 use std::time::Duration;
 
 use reqwest::Client;
@@ -23,6 +25,20 @@ impl AiVendor {
             Self::Claude => "claude",
             Self::OpenAi => "openai",
             Self::Vllm => "vllm",
+        }
+    }
+}
+
+impl FromStr for AiVendor {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "gemini" => Ok(Self::Gemini),
+            "claude" => Ok(Self::Claude),
+            "openai" => Ok(Self::OpenAi),
+            "vllm" => Ok(Self::Vllm),
+            other => Err(format!("expected openai|gemini|claude|vllm, got '{other}'")),
         }
     }
 }
@@ -62,13 +78,32 @@ pub trait AiProvider: Send + Sync + 'static {
     ) -> Pin<Box<dyn Future<Output = Result<AiCompletionResponse, AiProviderError>> + Send + '_>>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AiProviderConfig {
     pub vendor: AiVendor,
     pub base_url: String,
     pub api_key: Option<String>,
     pub model: String,
     pub timeout_secs: u64,
+}
+
+impl fmt::Debug for AiProviderConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AiProviderConfig")
+            .field("vendor", &self.vendor)
+            .field("base_url", &self.base_url)
+            .field(
+                "api_key",
+                &self
+                    .api_key
+                    .as_ref()
+                    .map(|_| "[REDACTED]")
+                    .unwrap_or("None"),
+            )
+            .field("model", &self.model)
+            .field("timeout_secs", &self.timeout_secs)
+            .finish()
+    }
 }
 
 #[derive(Clone)]
