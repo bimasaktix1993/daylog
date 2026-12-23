@@ -89,7 +89,7 @@ pub struct InstallationSettingsValues {
     pub settings_json: JsonValue,
 }
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone)]
 pub struct IntegrationSourceRow {
     pub id: Uuid,
     pub name: String,
@@ -1137,15 +1137,14 @@ impl OrgRepository {
         .await
     }
 
-    /// Runtime-checked on purpose: the `integration_sources` table has no
-    /// `source_type` or `is_active` column (it has `auth_type` and `status`),
-    /// so `sqlx::query_as!` rejects this SQL at compile time. It is kept
-    /// verbatim to preserve the endpoint's current behaviour until the schema
-    /// or the query is fixed.
+    /// Lists integration sources. The API's `source_type` is the table's
+    /// `auth_type`, and `is_active` means `status = 'active'`.
     pub async fn list_integration_sources(&self) -> Result<Vec<IntegrationSourceRow>, sqlx::Error> {
-        sqlx::query_as::<_, IntegrationSourceRow>(
+        sqlx::query_as!(
+            IntegrationSourceRow,
             r#"
-            SELECT id, name, source_type, is_active, created_at
+            SELECT id, name, auth_type AS source_type, (status = 'active') AS "is_active!",
+                   created_at AS "created_at: DateTime<Utc>"
             FROM integration_sources
             ORDER BY name ASC
             "#,
@@ -1154,19 +1153,23 @@ impl OrgRepository {
         .await
     }
 
-    /// Runtime-checked on purpose for the same reason as
-    /// [`Self::list_integration_sources`]: `integration_sources.is_active`
-    /// does not exist. Returns rows affected.
+    /// Sets `status` to `active` or `disabled`. Returns rows affected.
     pub async fn set_integration_source_active(
         &self,
         source_id: Uuid,
         is_active: bool,
     ) -> Result<u64, sqlx::Error> {
-        let result = sqlx::query("UPDATE integration_sources SET is_active = $2 WHERE id = $1")
-            .bind(source_id)
-            .bind(is_active)
-            .execute(&self.pool)
-            .await?;
+        let result = sqlx::query!(
+            r#"
+            UPDATE integration_sources
+            SET status = CASE WHEN $2 THEN 'active' ELSE 'disabled' END
+            WHERE id = $1
+            "#,
+            source_id,
+            is_active,
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(result.rows_affected())
     }
 
