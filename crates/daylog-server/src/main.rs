@@ -22,11 +22,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     init_tracing(config.log_format);
+    let ai_provider = config.build_ai_provider();
     info!(
         env = ?config.env,
         host = %config.host,
         port = config.port,
         max_connections = config.db_max_connections,
+        ai_configured = config.ai_provider.is_some(),
+        ai_model = ai_provider.model(),
         "starting daylog-server"
     );
 
@@ -41,7 +44,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     info!("database migrations applied");
 
     let workers = WorkerRuntime::start(pool.clone(), config.clone()).await;
-    let state = AppState::from_pool(pool).with_config(config);
+    let state = AppState::from_pool(pool)
+        .with_config(config)
+        .with_ai_provider(ai_provider);
     let app = build_app(state);
 
     let listener = TcpListener::bind(&bind_addr).await?;

@@ -2,7 +2,7 @@ use std::{fmt, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use daylog_integrations::ai_provider::{
     AiCompletionRequest, AiCompletionResponse, AiProvider, AiProviderConfig, AiProviderError,
-    AiVendor,
+    AiVendor, HttpAiProvider,
 };
 use object_store::{memory::InMemory, ObjectStore};
 use sqlx::PgPool;
@@ -199,10 +199,7 @@ impl fmt::Debug for ServerConfig {
             .field("nusawork", &self.nusawork)
             .field("object_store", &self.object_store)
             .field("smtp", &self.smtp)
-            .field(
-                "ai_provider",
-                &self.ai_provider.as_ref().map(|_| "[CONFIGURED]"),
-            )
+            .field("ai_provider", &self.ai_provider)
             .field(
                 "crm_config",
                 &self.crm_config.as_ref().map(|_| "[CONFIGURED]"),
@@ -443,6 +440,45 @@ impl ServerConfig {
             }
         };
 
+        let ai_base_url = non_empty(&get, "AI_PROVIDER_BASE_URL");
+        let ai_api_key = non_empty(&get, "AI_PROVIDER_API_KEY");
+        let ai_model = non_empty(&get, "AI_MODEL_NAME");
+        let ai_vendor = match non_empty(&get, "AI_PROVIDER_VENDOR") {
+            Some(raw) => raw
+                .parse::<AiVendor>()
+                .map_err(|reason| ConfigError::InvalidEnv {
+                    key: "AI_PROVIDER_VENDOR",
+                    reason,
+                })?,
+            None => AiVendor::OpenAi,
+        };
+        let ai_timeout_secs = match non_empty(&get, "AI_PROVIDER_TIMEOUT_SECS") {
+            Some(raw) => {
+                let secs = raw.parse::<u64>().map_err(|_| ConfigError::InvalidEnv {
+                    key: "AI_PROVIDER_TIMEOUT_SECS",
+                    reason: format!("expected positive integer, got '{raw}'"),
+                })?;
+                if !(1..=300).contains(&secs) {
+                    return Err(ConfigError::InvalidEnv {
+                        key: "AI_PROVIDER_TIMEOUT_SECS",
+                        reason: "must be between 1 and 300".to_string(),
+                    });
+                }
+                secs
+            }
+            None => 30,
+        };
+        let ai_provider = match (ai_base_url, ai_api_key, ai_model) {
+            (Some(base_url), Some(api_key), Some(model)) => Some(AiProviderConfig {
+                vendor: ai_vendor,
+                base_url,
+                api_key: Some(api_key),
+                model,
+                timeout_secs: ai_timeout_secs,
+            }),
+            _ => None,
+        };
+
         Ok(Self {
             env,
             log_format,
@@ -458,13 +494,33 @@ impl ServerConfig {
             nusawork,
             object_store,
             smtp,
-            ai_provider: None,
+            ai_provider,
             crm_config: None,
         })
     }
 
     pub fn bind_addr(&self) -> String {
         format!("{}:{}", self.host, self.port)
+    }
+
+    /// Builds an `HttpAiProvider` when AI provider credentials are fully configured,
+    /// falling back to `UnconfiguredAiProvider` (which yields 503) otherwise.
+    pub fn build_ai_provider(&self) -> Arc<dyn AiProvider> {
+        match &self.ai_provider {
+            Some(ai_cfg) => match HttpAiProvider::new(ai_cfg.clone()) {
+                Ok(provider) => Arc::new(provider),
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        vendor = ai_cfg.vendor.as_str(),
+                        model = %ai_cfg.model,
+                        "failed to initialize HttpAiProvider; falling back to UnconfiguredAiProvider"
+                    );
+                    Arc::new(UnconfiguredAiProvider)
+                }
+            },
+            None => Arc::new(UnconfiguredAiProvider),
+        }
     }
 }
 
@@ -707,5 +763,81 @@ mod tests {
             );
         }
         assert!(dbg.contains("[REDACTED]"));
+    }
+    #[test]
+    fn ai_provider_env_parses_complete_empty_and_partial_cases() {
+        let empty = ServerConfig::from_lookup(lookup(&[])).unwrap();
+        assert!(empty.ai_provider.is_none());
+        assert_eq!(empty.build_ai_provider().model(), "unconfigured");
+
+        for partial in [
+            &[("AI_PROVIDER_BASE_URL", "https://api.openai.com")][..],
+            &[
+                ("AI_PROVIDER_BASE_URL", "https://api.openai.com"),
+                ("AI_PROVIDER_API_KEY", "sk-secret"),
+            ][..],
+            &[
+                ("AI_PROVIDER_BASE_URL", "https://api.openai.com"),
+                ("AI_MODEL_NAME", "gpt-4o-mini"),
+            ][..],
+            &[
+                ("AI_PROVIDER_API_KEY", "sk-secret"),
+                ("AI_MODEL_NAME", "gpt-4o-mini"),
+            ][..],
+        ] {
+            let cfg = ServerConfig::from_lookup(lookup(partial)).unwrap();
+            assert!(
+                cfg.ai_provider.is_none(),
+                "partial AI env must fall back to None"
+            );
+            assert_eq!(cfg.build_ai_provider().model(), "unconfigured");
+        }
+
+        let complete = ServerConfig::from_lookup(lookup(&[
+            ("AI_PROVIDER_BASE_URL", "https://api.openai.com"),
+            ("AI_PROVIDER_API_KEY", "sk-secret-key"),
+            ("AI_MODEL_NAME", "gpt-4o-mini"),
+            ("AI_PROVIDER_VENDOR", "gemini"),
+            ("AI_PROVIDER_TIMEOUT_SECS", "45"),
+        ]))
+        .unwrap();
+        let ai = complete
+            .ai_provider
+            .as_ref()
+            .expect("complete AI env must populate ai_provider");
+        assert_eq!(ai.vendor, AiVendor::Gemini);
+        assert_eq!(ai.base_url, "https://api.openai.com");
+        assert_eq!(ai.api_key.as_deref(), Some("sk-secret-key"));
+        assert_eq!(ai.model, "gpt-4o-mini");
+        assert_eq!(ai.timeout_secs, 45);
+        assert_eq!(complete.build_ai_provider().model(), "gpt-4o-mini");
+
+        let bad_vendor =
+            ServerConfig::from_lookup(lookup(&[("AI_PROVIDER_VENDOR", "unknown-llm")]))
+                .unwrap_err();
+        assert!(matches!(
+            bad_vendor,
+            ConfigError::InvalidEnv {
+                key: "AI_PROVIDER_VENDOR",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn debug_output_redacts_ai_provider_api_key() {
+        let cfg = ServerConfig::from_lookup(lookup(&[
+            ("AI_PROVIDER_BASE_URL", "https://api.openai.com"),
+            ("AI_PROVIDER_API_KEY", "sk-super-secret-ai-key-999"),
+            ("AI_MODEL_NAME", "gpt-4o-mini"),
+        ]))
+        .unwrap();
+
+        let cfg_dbg = format!("{cfg:?}");
+        let ai_dbg = format!("{:?}", cfg.ai_provider.as_ref().unwrap());
+        assert!(!cfg_dbg.contains("sk-super-secret-ai-key-999"));
+        assert!(!ai_dbg.contains("sk-super-secret-ai-key-999"));
+        assert!(ai_dbg.contains("[REDACTED]"));
+        assert!(ai_dbg.contains("gpt-4o-mini"));
     }
 }
