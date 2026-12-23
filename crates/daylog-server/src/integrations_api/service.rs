@@ -1,4 +1,5 @@
 use super::*;
+use daylog_db::integrations::{IntegrationsRepository, UpsertActivity};
 
 pub struct IntegrationApiService<'a> {
     pub(super) pool: &'a PgPool,
@@ -7,6 +8,10 @@ pub struct IntegrationApiService<'a> {
 impl<'a> IntegrationApiService<'a> {
     pub fn new(pool: &'a PgPool) -> Self {
         Self { pool }
+    }
+
+    pub(super) fn repo(&self) -> IntegrationsRepository {
+        IntegrationsRepository::new(self.pool.clone())
     }
 
     pub async fn register_source(
@@ -18,16 +23,16 @@ impl<'a> IntegrationApiService<'a> {
         webhook_secret: Option<&str>,
     ) -> Result<IntegrationSource, IntegrationApiError> {
         let api_key_hash = api_key.map(sha256_hex);
-        let source = daylog_db::integrations::query_as::<_, IntegrationSource>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_01,
-        )
-        .bind(slug)
-        .bind(name)
-        .bind(auth_type)
-        .bind(api_key_hash)
-        .bind(webhook_secret)
-        .fetch_one(self.pool)
-        .await?;
+        let source = self
+            .repo()
+            .register_source(
+                slug,
+                name,
+                auth_type,
+                api_key_hash.as_deref(),
+                webhook_secret,
+            )
+            .await?;
         Ok(source)
     }
 
@@ -36,13 +41,11 @@ impl<'a> IntegrationApiService<'a> {
         raw_key: &str,
     ) -> Result<IntegrationSource, IntegrationApiError> {
         let key_hash = sha256_hex(raw_key);
-        let source = daylog_db::integrations::query_as::<_, IntegrationSource>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_02,
-        )
-        .bind(key_hash)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(IntegrationApiError::Unauthorized)?;
+        let source = self
+            .repo()
+            .find_active_source_by_api_key_hash(&key_hash)
+            .await?
+            .ok_or(IntegrationApiError::Unauthorized)?;
         Ok(source)
     }
 
@@ -52,11 +55,8 @@ impl<'a> IntegrationApiService<'a> {
         external_user_id: &str,
         user_id: Uuid,
     ) -> Result<(), IntegrationApiError> {
-        daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_03)
-            .bind(source_id)
-            .bind(external_user_id)
-            .bind(user_id)
-            .execute(self.pool)
+        self.repo()
+            .upsert_identity_mapping(source_id, external_user_id, user_id)
             .await?;
         Ok(())
     }
@@ -68,37 +68,24 @@ impl<'a> IntegrationApiService<'a> {
         emp_ref: &EmployeeRef,
     ) -> Result<Option<Uuid>, IntegrationApiError> {
         if let Some(ext_uid) = emp_ref.external_user_id.as_deref() {
-            let mapped: Option<Uuid> = daylog_db::integrations::query_scalar(
-                daylog_db::integrations::SQL_INTEGRATIONS_API_04,
-            )
-            .bind(source_id)
-            .bind(ext_uid)
-            .fetch_optional(self.pool)
-            .await?;
+            let mapped = self
+                .repo()
+                .mapped_active_user_id(source_id, ext_uid)
+                .await?;
             if mapped.is_some() {
                 return Ok(mapped);
             }
         }
 
         if let Some(nik) = emp_ref.nik.as_deref() {
-            let by_nik: Option<Uuid> = daylog_db::integrations::query_scalar(
-                daylog_db::integrations::SQL_INTEGRATIONS_API_05,
-            )
-            .bind(nik)
-            .fetch_optional(self.pool)
-            .await?;
+            let by_nik = self.repo().active_user_id_by_nik(nik).await?;
             if by_nik.is_some() {
                 return Ok(by_nik);
             }
         }
 
         if let Some(email) = emp_ref.email.as_deref() {
-            let by_email: Option<Uuid> = daylog_db::integrations::query_scalar(
-                daylog_db::integrations::SQL_INTEGRATIONS_API_06,
-            )
-            .bind(email)
-            .fetch_optional(self.pool)
-            .await?;
+            let by_email = self.repo().active_user_id_by_email(email).await?;
             if by_email.is_some() {
                 return Ok(by_email);
             }
@@ -136,15 +123,14 @@ impl<'a> IntegrationApiService<'a> {
                 let uid = self.resolve_employee_id(source_id, emp_ref).await?;
                 if uid.is_none() {
                     if record_event {
-                        daylog_db::integrations::query(
-                            daylog_db::integrations::SQL_INTEGRATIONS_API_07,
-                        )
-                        .bind(batch_id)
-                        .bind(source_id)
-                        .bind(external_id)
-                        .bind(serde_json::to_value(item).unwrap_or_else(|_| json!({})))
-                        .execute(self.pool)
-                        .await?;
+                        self.repo()
+                            .queue_unmapped_activity_event(
+                                batch_id,
+                                source_id,
+                                external_id,
+                                serde_json::to_value(item).unwrap_or_else(|_| json!({})),
+                            )
+                            .await?;
                     }
                     return Ok(ActivityItemResult {
                         external_id: external_id.to_string(),
@@ -166,38 +152,33 @@ impl<'a> IntegrationApiService<'a> {
 
         // Check if corresponding diary entry is already Published or Locked (Edge Case #12)
         let is_late = if let Some(uid) = resolved_user_id {
-            let diary_status: Option<String> = daylog_db::integrations::query_scalar(
-                daylog_db::integrations::SQL_INTEGRATIONS_API_08,
-            )
-            .bind(uid)
-            .bind(activity_date)
-            .fetch_optional(self.pool)
-            .await?;
+            let diary_status = self.repo().diary_status_for(uid, activity_date).await?;
             matches!(diary_status.as_deref(), Some("published") | Some("locked"))
         } else {
             false
         };
 
         // Upsert idempotently, guarding against out-of-order older source_updated_at
-        let row: ActivityItem =
-            daylog_db::integrations::query_as(daylog_db::integrations::SQL_INTEGRATIONS_API_09)
-                .bind(source_id)
-                .bind(external_id)
-                .bind(resolved_user_id)
-                .bind(item.team_id)
-                .bind(item.branch_id)
-                .bind(&item.activity_type)
-                .bind(&item.title)
-                .bind(&item.description)
-                .bind(activity_date)
-                .bind(activity_ts_utc)
-                .bind(&item.source_url)
-                .bind(&item.status)
-                .bind(is_late)
-                .bind(source_updated_utc)
-                .bind(&item.metadata)
-                .fetch_one(self.pool)
-                .await?;
+        let row = self
+            .repo()
+            .upsert_activity(UpsertActivity {
+                integration_source_id: source_id,
+                external_id,
+                user_id: resolved_user_id,
+                team_id: item.team_id,
+                branch_id: item.branch_id,
+                activity_type: &item.activity_type,
+                title: &item.title,
+                description: item.description.as_deref(),
+                activity_date,
+                activity_timestamp: activity_ts_utc,
+                source_url: item.source_url.as_deref(),
+                status: &item.status,
+                is_late,
+                source_updated_at: source_updated_utc,
+                metadata: &item.metadata,
+            })
+            .await?;
 
         Ok(ActivityItemResult {
             external_id: external_id.to_string(),
@@ -222,13 +203,10 @@ impl<'a> IntegrationApiService<'a> {
 
         // Edge Case #11: Deduplicate by Idempotency-Key per source
         if let Some(idem_key) = idempotency_key {
-            let existing: Option<String> = daylog_db::integrations::query_scalar(
-                daylog_db::integrations::SQL_INTEGRATIONS_API_10,
-            )
-            .bind(source_id)
-            .bind(idem_key)
-            .fetch_optional(self.pool)
-            .await?;
+            let existing = self
+                .repo()
+                .batch_id_for_idempotency_key(source_id, idem_key)
+                .await?;
 
             if let Some(prev_batch_id) = existing {
                 let results = request
@@ -249,12 +227,13 @@ impl<'a> IntegrationApiService<'a> {
                 });
             }
 
-            daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_11)
-                .bind(&batch_id)
-                .bind(source_id)
-                .bind(idem_key)
-                .bind(serde_json::to_value(&request).unwrap_or_else(|_| json!({})))
-                .execute(self.pool)
+            self.repo()
+                .record_batch_event(
+                    &batch_id,
+                    source_id,
+                    idem_key,
+                    serde_json::to_value(&request).unwrap_or_else(|_| json!({})),
+                )
                 .await?;
         }
 

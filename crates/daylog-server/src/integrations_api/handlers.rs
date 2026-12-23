@@ -100,11 +100,9 @@ async fn api_receive_webhook(
         .and_then(|v| v.to_str().ok())
         .ok_or(IntegrationApiError::InvalidWebhookSignature)?;
 
-    let row: Option<(Uuid, Option<String>)> =
-        daylog_db::integrations::query_as(daylog_db::integrations::SQL_INTEGRATIONS_API_20)
-            .bind(&source_slug)
-            .fetch_optional(&pool)
-            .await?;
+    let row = daylog_db::integrations::IntegrationsRepository::new(pool.clone())
+        .active_webhook_source(&source_slug)
+        .await?;
 
     let Some((source_id, Some(secret))) = row else {
         return Err(IntegrationApiError::SourceNotFound);
