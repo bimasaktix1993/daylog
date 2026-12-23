@@ -50,6 +50,8 @@ totp-rs = { version = "5.6", features = ["gen_secret", "otpauth"] }
 tower = "0.5"
 tower-sessions = "0.13"
 tower-sessions-sqlx-store = { version = "0.14", features = ["postgres"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 uuid = { version = "1.11", features = ["v4", "serde"] }
 wiremock = "0.6"
