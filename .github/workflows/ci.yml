@@ -97,3 +97,109 @@ jobs:
           npm run gen:api
       - name: Fail if OpenAPI contract drifted
         run: git diff --exit-code openapi.json web/src/api/schema.d.ts
+
+  playwright-e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: daylog
+          POSTGRES_PASSWORD: daylog
+          POSTGRES_DB: daylog
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://daylog:daylog@127.0.0.1:5432/daylog
+      SQLX_OFFLINE: "true"
+      DAYLOG_ENV: development
+      DAYLOG_HOST: 127.0.0.1
+      DAYLOG_PORT: "8080"
+      DAYLOG_ALLOWED_ORIGINS: http://127.0.0.1:4173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build daylog-server
+        run: cargo build -p daylog-server --bin daylog-server
+      - name: Install frontend dependencies & Playwright Chromium
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: Run Playwright E2E against backend + frontend preview
+        run: |
+          set -euo pipefail
+          ./target/debug/daylog-server > /tmp/daylog-server.log 2>&1 &
+          BACKEND_PID=$!
+          trap 'kill $BACKEND_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then
+              echo "daylog-server is ready"
+              break
+            fi
+            if ! kill -0 $BACKEND_PID 2>/dev/null; then
+              echo "daylog-server exited unexpectedly:"
+              cat /tmp/daylog-server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/readyz
+
+          cd web
+          ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 > /tmp/vite-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'kill $PREVIEW_PID $BACKEND_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173 >/dev/null 2>&1; then
+              echo "vite preview is ready"
+              break
+            fi
+            sleep 1
+          done
+
+          PLAYWRIGHT_BASE_URL=http://127.0.0.1:4173 \
+          PLAYWRIGHT_API_URL=http://127.0.0.1:8080 \
+          npm run test:e2e
+      - name: Upload server logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-logs
+          path: |
+            /tmp/daylog-server.log
+            /tmp/vite-preview.log
+            web/test-results/
+          if-no-files-found: ignore
+
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Cargo security audit
+        run: cargo audit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: NPM production security audit (high+)
+        working-directory: web
+        run: npm audit --omit=dev --audit-level=high

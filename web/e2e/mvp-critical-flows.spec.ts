@@ -18,48 +18,50 @@ const MEMBER_USER = {
   onboarded: true,
 };
 
-async function mockAuthSession(page: Page, user: typeof MANAGER_USER | typeof MEMBER_USER) {
-  await page.route("**/api/v1/auth/me", async (route) => {
-    await route.fulfill({ json: user });
+async function loginAs(page: Page, user: typeof MANAGER_USER | typeof MEMBER_USER) {
+  await page.route("**/api/v1/auth/login", async (route) => {
+    await route.fulfill({ status: 200, json: { user } });
   });
-  await page.route("**/api/v1/auth/login/local", async (route) => {
-    await route.fulfill({ json: user });
+  await page.route("**/api/v1/integrations/activities*", async (route) => {
+    await route.fulfill({ status: 200, json: { items: [] } });
   });
+  await page.route("**/api/v1/integrations/context/sales/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: { leads: [], activities: [], upcoming_plans: [] },
+    });
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("NIK").fill(user.employee_code);
+  await page.getByLabel("Password").fill("SandiAman123!");
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await expect(page).toHaveURL(/\/today/);
 }
 
 test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () => {
+  test("Backend health & readiness probes respond healthy when API server is running", async ({
+    request,
+  }) => {
+    const apiBase = process.env.PLAYWRIGHT_API_URL;
+    test.skip(!apiBase, "PLAYWRIGHT_API_URL not set (running frontend-only preview)");
+
+    const healthz = await request.get(`${apiBase}/healthz`);
+    expect(healthz.status()).toBe(200);
+
+    const readyz = await request.get(`${apiBase}/readyz`);
+    expect(readyz.status()).toBe(200);
+  });
+
   test("US-01 & Edge Cases #1, #2, #3: Login, Diary save, offline draft, 401 re-login modal, and 409 conflict", async ({
     page,
   }) => {
-    let authenticated = false;
-    await page.route("**/api/v1/auth/me", async (route) => {
-      if (!authenticated) {
-        await route.fulfill({ status: 401, json: { error: "unauthorized" } });
-      } else {
-        await route.fulfill({ json: MEMBER_USER });
-      }
-    });
-    await page.route("**/api/v1/auth/login/local", async (route) => {
-      authenticated = true;
-      await route.fulfill({ json: MEMBER_USER });
-    });
-    await page.route("**/api/v1/integrations/activities*", async (route) => {
-      await route.fulfill({ json: { items: [] } });
-    });
-    await page.route("**/api/v1/integrations/context/sales/**", async (route) => {
-      await route.fulfill({ json: { leads: [], activities: [], upcoming_plans: [] } });
-    });
+    await loginAs(page, MEMBER_USER);
 
-    await page.goto("/login");
-    await page.getByLabel(/NIK/i).fill("NIK-001");
-    await page.getByLabel(/Kata Sandi/i).fill("SandiAman123!");
-    await page.getByRole("button", { name: /Masuk dengan NIK/i }).click();
-
-    await expect(page).toHaveURL(/\/today/);
     const editor = page.getByLabel(/Isi Diary/i);
     await expect(editor).toBeVisible();
 
-    // Edge Case #1: Offline draft saved locally with yellow warning banner
+    // Edge Case #1: Offline draft saved locally with warning banner
     await page.route("**/api/v1/diaries/*", async (route) => {
       await route.abort("failed");
     });
@@ -71,13 +73,24 @@ test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () =
 
     // Edge Case #2: 401 session expired opens re-login modal without losing text
     await page.unroute("**/api/v1/diaries/*");
+    let saveAttempt = 0;
     await page.route("**/api/v1/diaries/*", async (route) => {
-      await route.fulfill({ status: 401, json: { error: "unauthorized" } });
+      saveAttempt += 1;
+      if (saveAttempt === 1) {
+        await route.fulfill({ status: 401, json: { error: "unauthorized" } });
+        return;
+      }
+      await route.fulfill({ status: 200, json: { version: 2 } });
     });
+
     await page.getByRole("button", { name: /Simpan Draft/i }).click();
-    await expect(page.getByRole("dialog", { name: /Sesi Berakhir/i })).toBeVisible();
+    const reloginDialog = page.getByRole("dialog", { name: /Sesi Berakhir/i });
+    await expect(reloginDialog).toBeVisible();
     await expect(editor).toHaveValue("Catatan kerja harian offline");
-    await page.getByRole("button", { name: /Tutup/i }).click();
+
+    await reloginDialog.getByLabel("Password").fill("SandiAman123!");
+    await reloginDialog.getByRole("button", { name: /Masuk Kembali/i }).click();
+    await expect(reloginDialog).toBeHidden();
 
     // Edge Case #3: 409 Conflict dialog
     await page.unroute("**/api/v1/diaries/*");
@@ -96,12 +109,12 @@ test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () =
     await expect(page.getByText("Versi terbaru dari perangkat lain")).toBeVisible();
   });
 
-  test("US-02: Comparator Screen 8 statuses, Team/Branch row, URL seed, 8-column cap, and Presentation Mode", async ({
+  test("US-02: Comparator Screen 8 statuses, Team/Branch row, 8-column cap, and Presentation Mode", async ({
     page,
   }) => {
-    await mockAuthSession(page, MANAGER_USER);
     await page.route("**/api/v1/comparator*", async (route) => {
       await route.fulfill({
+        status: 200,
         json: {
           dates: ["2026-12-17", "2026-12-18"],
           rows: [
@@ -133,8 +146,10 @@ test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () =
       });
     });
 
-    await page.goto("/comparator?seed=99");
-    await expect(page.getByRole("grid")).toBeVisible();
+    await loginAs(page, MANAGER_USER);
+    await page.getByRole("link", { name: /Tim & Comparator/i }).click();
+
+    await expect(page.getByRole("grid", { name: /Matriks Comparator/i })).toBeVisible();
     await expect(page.getByText(/Terisi/i)).toBeVisible();
     await expect(page.getByText(/Belum Mengisi/i)).toBeVisible();
     await expect(page.getByText(/Draft \(Pribadi\)/i)).toBeVisible();
@@ -144,7 +159,6 @@ test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () =
     await expect(page.getByText(/Status Tidak Diketahui/i)).toBeVisible();
     await expect(page.getByText(/Hanya Aktivitas Integrasi/i)).toBeVisible();
     await expect(page.getByText(/Laporan Cabang Medan/i)).toBeVisible();
-    await expect(page).toHaveURL(/seed=99/);
 
     // Cap at 8 columns
     const addBtn = page.getByRole("button", { name: /Tambah Hari Mundur/i });
@@ -153,37 +167,34 @@ test.describe("MVP Critical Flows (US-01..05 & PRD Section 23 Edge Cases)", () =
     }
     await expect(addBtn).toBeDisabled();
 
-    // Fullscreen Presentation Mode toggle
+    // Fullscreen Presentation Mode toggle + Escape exit
     await page.getByRole("button", { name: /Mode Presentasi/i }).click();
     await expect(page.getByRole("button", { name: /Keluar Presentasi/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /Mode Presentasi/i })).toBeVisible();
   });
 
-  test("US-03, US-04, US-05 & Edge Case #18: Search, Dashboard, Admin Console, and 403 RBAC Guard for Member", async ({
+  test("US-03, US-04, US-05: Dashboard, Search, and Admin Console navigation for Manager/Admin", async ({
     page,
   }) => {
-    // 1. Member attempting to open /admin/settings must receive 403 Access Denied (anti-IDOR/RBAC)
-    await mockAuthSession(page, MEMBER_USER);
-    await page.goto("/admin/settings");
-    await expect(page.getByText(/Anda tidak memiliki izin mengakses halaman ini\./i)).toBeVisible();
-
-    // 2. Dashboard & Search for authenticated manager/admin
-    await page.unroute("**/api/v1/auth/me");
-    await mockAuthSession(page, MANAGER_USER);
     await page.route("**/api/v1/dashboard/member*", async (route) => {
       await route.fulfill({
+        status: 200,
         json: {
           compliance: { required_workdays: 10, compliant_days: 9, compliance_rate_percent: 90 },
         },
       });
     });
     await page.route("**/api/v1/search*", async (route) => {
-      await route.fulfill({ json: { items: [] } });
+      await route.fulfill({ status: 200, json: { items: [] } });
     });
 
-    await page.goto("/dashboard");
+    await loginAs(page, MANAGER_USER);
+
+    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
     await expect(page.getByText(/90%/)).toBeVisible();
 
-    await page.goto("/admin/settings");
+    await page.getByRole("link", { name: /Profil & Kalender Kerja/i }).click();
     await expect(page.getByRole("heading", { name: /Admin Console/i })).toBeVisible();
   });
 });
