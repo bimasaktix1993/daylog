@@ -1,10 +1,8 @@
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
 use sqlx::FromRow;
 use thiserror::Error;
@@ -39,30 +37,7 @@ pub enum IntegrationApiError {
 
 impl IntoResponse for IntegrationApiError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
-            Self::InvalidWebhookSignature => {
-                (StatusCode::UNAUTHORIZED, "INVALID_WEBHOOK_SIGNATURE")
-            }
-            Self::SourceNotFound => (StatusCode::NOT_FOUND, "SOURCE_NOT_FOUND"),
-            Self::ActivityNotFound => (StatusCode::NOT_FOUND, "ACTIVITY_NOT_FOUND"),
-            Self::EventNotFound => (StatusCode::NOT_FOUND, "EVENT_NOT_FOUND"),
-            Self::ValidationFailed(_) => {
-                (StatusCode::UNPROCESSABLE_ENTITY, "SCHEMA_VALIDATION_FAILED")
-            }
-            Self::Forbidden => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-            Self::Db(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
-        };
-
-        let request_id = format!("req_{}", &Uuid::new_v4().simple().to_string()[..8]);
-        let body = json!({
-            "error": {
-                "code": code,
-                "message": self.to_string(),
-                "request_id": request_id,
-            }
-        });
-        (status, Json(body)).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

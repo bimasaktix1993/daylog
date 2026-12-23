@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -12,7 +12,7 @@ use daylog_core::rbac::{
     Operation, ReportingEdge, ResourceTarget, Role, RoleAssignment, Subject, UserStatus,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use sqlx::{FromRow, PgPool};
 use thiserror::Error;
 use utoipa::{OpenApi, ToSchema};
@@ -35,19 +35,7 @@ pub enum SalesContextError {
 
 impl IntoResponse for SalesContextError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::AccessDenied(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
-            Self::Db(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
-        };
-        let body = json!({
-            "error": {
-                "code": code,
-                "message": self.to_string(),
-            }
-        });
-        (status, Json(body)).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 
