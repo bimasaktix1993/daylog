@@ -7,7 +7,6 @@ use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -160,53 +159,4 @@ pub fn resolve_default_dates(
     vec![prev, reference_date]
 }
 
-#[derive(FromRow)]
-pub(super) struct EmployeeRow {
-    pub(super) id: Uuid,
-    pub(super) nik: String,
-    pub(super) full_name: String,
-    pub(super) primary_branch_id: Option<Uuid>,
-    pub(super) primary_dept_id: Option<Uuid>,
-}
-
-#[derive(FromRow)]
-pub(super) struct ReportingEdgeRow {
-    pub(super) employee_id: Uuid,
-    pub(super) manager_id: Uuid,
-    pub(super) effective_from: DateTime<Utc>,
-    pub(super) effective_to: Option<DateTime<Utc>>,
-}
-
-#[derive(FromRow)]
-pub(super) struct DiaryCellRow {
-    pub(super) id: Uuid,
-    pub(super) user_id: Uuid,
-    pub(super) entry_date: NaiveDate,
-    pub(super) status: String,
-}
-
-#[derive(FromRow)]
-pub(super) struct LeaveCellRow {
-    pub(super) user_id: Uuid,
-    pub(super) leave_date: NaiveDate,
-    pub(super) leave_type: String,
-}
-
-#[derive(FromRow)]
-pub(super) struct ActivityCountRow {
-    pub(super) user_id: Uuid,
-    pub(super) activity_date: NaiveDate,
-    pub(super) cnt: i64,
-}
-
-#[derive(FromRow)]
-pub(super) struct TeamBranchRowDb {
-    pub(super) id: Uuid,
-    pub(super) team_id: Option<Uuid>,
-    pub(super) branch_id: Option<Uuid>,
-    pub(super) activity_date: NaiveDate,
-    pub(super) activity_type: String,
-    pub(super) title: String,
-    pub(super) activity_timestamp: DateTime<Utc>,
-    pub(super) source_url: Option<String>,
-}
+pub(super) use daylog_db::comparator::DiaryCellRow;
