@@ -4,6 +4,7 @@ use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use chrono::{Duration, Utc};
+use daylog_db::users::UsersRepository;
 use daylog_db::{CreateUserIdentity, User, UserIdentityRepository, UserRepository};
 use daylog_integrations::google_oidc::{GoogleOidcClient, GoogleOidcError};
 use rand::RngCore;
@@ -137,6 +138,10 @@ impl<'a> AuthService<'a> {
         }
     }
 
+    fn users_repo(&self) -> UsersRepository {
+        UsersRepository::new(self.pool.clone())
+    }
+
     async fn establish_session(&self, user_id: Uuid, session: &Session) -> Result<(), AuthError> {
         session
             .insert(SESSION_USER_ID_KEY, user_id)
@@ -152,11 +157,7 @@ impl<'a> AuthService<'a> {
             .ok_or_else(|| AuthError::Session("session missing ID after save".to_string()))?
             .to_string();
 
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_01)
-            .bind(sid)
-            .bind(user_id)
-            .execute(self.pool)
-            .await?;
+        self.users_repo().upsert_session(&sid, user_id).await?;
 
         Ok(())
     }
@@ -212,11 +213,10 @@ impl<'a> AuthService<'a> {
                 return Err(AuthError::AccountInactive);
             }
 
-            let has_revoked_google: bool =
-                daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_02)
-                    .bind(provisioned.id)
-                    .fetch_one(self.pool)
-                    .await?;
+            let has_revoked_google = self
+                .users_repo()
+                .has_revoked_google_identity(provisioned.id)
+                .await?;
 
             if has_revoked_google {
                 return Err(AuthError::IdentityRevoked);
@@ -254,21 +254,17 @@ impl<'a> AuthService<'a> {
         plain_password: &str,
     ) -> Result<(), AuthError> {
         let hash = hash_password(plain_password)?;
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_03)
-            .bind(user_id)
-            .bind(nik)
-            .bind(hash)
-            .execute(self.pool)
+        self.users_repo()
+            .upsert_local_password(user_id, nik, &hash)
             .await?;
         Ok(())
     }
 
     async fn is_locked_out(&self, identifier: &str) -> Result<bool, AuthError> {
         let cutoff = Utc::now() - self.policy.lockout_duration;
-        let failed_count: i64 = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_04)
-            .bind(identifier)
-            .bind(cutoff)
-            .fetch_one(self.pool)
+        let failed_count = self
+            .users_repo()
+            .count_recent_failed_attempts(identifier, cutoff)
             .await?;
         Ok(failed_count >= self.policy.max_failed_attempts)
     }
@@ -278,19 +274,14 @@ impl<'a> AuthService<'a> {
         identifier: &str,
         succeeded: bool,
     ) -> Result<(), AuthError> {
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_05)
-            .bind(identifier)
-            .bind(succeeded)
-            .execute(self.pool)
+        self.users_repo()
+            .record_login_attempt(identifier, succeeded)
             .await?;
         Ok(())
     }
 
     async fn clear_failed_attempts(&self, identifier: &str) -> Result<(), AuthError> {
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_06)
-            .bind(identifier)
-            .execute(self.pool)
-            .await?;
+        self.users_repo().clear_failed_attempts(identifier).await?;
         Ok(())
     }
 
@@ -319,13 +310,14 @@ impl<'a> AuthService<'a> {
             return Err(AuthError::AccountInactive);
         }
 
-        let row: Option<(Option<String>, bool, Option<String>)> =
-            daylog_db::users::query_as(daylog_db::users::SQL_AUTH_07)
-                .bind(user.id)
-                .fetch_optional(self.pool)
-                .await?;
+        let row = self.users_repo().local_credentials(user.id).await?;
 
-        let Some((Some(password_hash), mfa_enabled, totp_secret)) = row else {
+        let Some(daylog_db::users::LocalCredentials {
+            password_hash: Some(password_hash),
+            mfa_enabled,
+            totp_secret,
+        }) = row
+        else {
             self.record_login_attempt(nik, false).await?;
             return Err(AuthError::InvalidCredentials);
         };
@@ -357,10 +349,8 @@ impl<'a> AuthService<'a> {
         user_id: Uuid,
         secret_base32: &str,
     ) -> Result<(), AuthError> {
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_08)
-            .bind(user_id)
-            .bind(secret_base32)
-            .execute(self.pool)
+        self.users_repo()
+            .enable_mfa_totp(user_id, secret_base32)
             .await?;
         Ok(())
     }
@@ -370,11 +360,8 @@ impl<'a> AuthService<'a> {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + self.policy.reset_token_ttl;
 
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_09)
-            .bind(user_id)
-            .bind(token_hash)
-            .bind(expires_at)
-            .execute(self.pool)
+        self.users_repo()
+            .insert_password_reset_token(user_id, &token_hash, expires_at)
             .await?;
 
         Ok(raw_token)
@@ -386,9 +373,9 @@ impl<'a> AuthService<'a> {
         new_password: &str,
     ) -> Result<(), AuthError> {
         let token_hash = sha256_hex(raw_token);
-        let user_id: Option<Uuid> = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_10)
-            .bind(token_hash)
-            .fetch_optional(self.pool)
+        let user_id = self
+            .users_repo()
+            .consume_password_reset_token(&token_hash)
             .await?;
 
         let user_id = user_id.ok_or(AuthError::InvalidResetToken)?;
@@ -409,30 +396,21 @@ impl<'a> AuthService<'a> {
     }
 
     pub async fn unlink_identity(&self, user_id: Uuid, provider: &str) -> Result<(), AuthError> {
-        let active_count: i64 = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_11)
-            .bind(user_id)
-            .fetch_one(self.pool)
-            .await?;
+        let active_count = self.users_repo().count_active_identities(user_id).await?;
 
         if active_count <= 1 {
             return Err(AuthError::CannotRemoveLastLoginMethod);
         }
 
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_12)
-            .bind(user_id)
-            .bind(provider)
-            .execute(self.pool)
+        self.users_repo()
+            .revoke_identity_provider(user_id, provider)
             .await?;
 
         Ok(())
     }
 
     pub async fn revoke_all_user_sessions(&self, user_id: Uuid) -> Result<u64, AuthError> {
-        let session_ids: Vec<String> =
-            daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_13)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let session_ids = self.users_repo().session_ids_for_user(user_id).await?;
 
         let mut revoked = 0u64;
         for sid_str in &session_ids {
@@ -445,33 +423,21 @@ impl<'a> AuthService<'a> {
             revoked += 1;
         }
 
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_14)
-            .bind(user_id)
-            .execute(self.pool)
-            .await?;
+        self.users_repo().delete_user_sessions(user_id).await?;
 
         Ok(revoked)
     }
 
     pub async fn deactivate_user(&self, user_id: Uuid) -> Result<u64, AuthError> {
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_15)
-            .bind(user_id)
-            .execute(self.pool)
-            .await?;
-
-        daylog_db::users::query(daylog_db::users::SQL_AUTH_16)
-            .bind(user_id)
-            .execute(self.pool)
-            .await?;
+        let repo = self.users_repo();
+        repo.mark_user_inactive(user_id).await?;
+        repo.revoke_all_identities(user_id).await?;
 
         self.revoke_all_user_sessions(user_id).await
     }
 
     pub async fn is_session_active(&self, session_id: &str) -> Result<bool, AuthError> {
-        let tracked: bool = daylog_db::users::query_scalar(daylog_db::users::SQL_AUTH_17)
-            .bind(session_id)
-            .fetch_one(self.pool)
-            .await?;
+        let tracked = self.users_repo().session_exists(session_id).await?;
 
         if !tracked {
             return Ok(false);
