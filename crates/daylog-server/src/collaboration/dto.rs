@@ -1,14 +1,16 @@
 use std::collections::HashSet;
 
-use chrono::{DateTime, Utc};
 use daylog_core::rbac::AccessDenied;
 use hmac::Hmac;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use sha2::Sha256;
-use sqlx::FromRow;
 use thiserror::Error;
 use uuid::Uuid;
+
+pub use daylog_db::collaboration::{
+    Attachment, DiaryComment, DiaryReaction, DiaryTag, DiaryTemplate, MentionNotificationEvent,
+};
 
 pub(super) type HmacSha256 = Hmac<Sha256>;
 
@@ -42,19 +44,6 @@ pub enum CollaborationError {
     Db(#[from] sqlx::Error),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct DiaryTemplate {
-    pub id: Uuid,
-    pub org_unit_id: Uuid,
-    pub name: String,
-    pub schema_json: JsonValue,
-    pub is_default: bool,
-    pub is_active: bool,
-    pub created_by: Option<Uuid>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
 #[derive(Debug, Clone)]
 pub struct CreateDiaryTemplate {
     pub org_unit_id: Uuid,
@@ -71,63 +60,12 @@ pub struct UpdateDiaryTemplate {
     pub is_default: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct Attachment {
-    pub id: Uuid,
-    pub diary_entry_id: Uuid,
-    pub uploaded_by: Uuid,
-    pub file_name: String,
-    pub file_key: String,
-    pub mime_type: String,
-    pub size_bytes: i64,
-    pub created_at: DateTime<Utc>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignedAttachmentUrl {
     pub attachment_id: Uuid,
     pub url: String,
     pub expires_at: i64,
     pub signature: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct DiaryTag {
-    pub id: Uuid,
-    pub diary_entry_id: Uuid,
-    pub author_id: Uuid,
-    pub tag_name: String,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct DiaryComment {
-    pub id: Uuid,
-    pub diary_entry_id: Uuid,
-    pub author_id: Uuid,
-    pub body: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct DiaryReaction {
-    pub id: Uuid,
-    pub diary_entry_id: Uuid,
-    pub author_id: Uuid,
-    pub emoji: String,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct MentionNotificationEvent {
-    pub id: Uuid,
-    pub diary_entry_id: Uuid,
-    pub comment_id: Option<Uuid>,
-    pub actor_id: Uuid,
-    pub mentioned_user_id: Uuid,
-    pub status: String,
-    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone)]

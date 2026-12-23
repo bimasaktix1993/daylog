@@ -17,14 +17,10 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let tag = daylog_db::collaboration::query_as::<_, DiaryTag>(
-            daylog_db::collaboration::SQL_COLLABORATION_20,
-        )
-        .bind(diary_entry_id)
-        .bind(actor_id)
-        .bind(normalized)
-        .fetch_one(self.pool)
-        .await?;
+        let tag = self
+            .repo()
+            .upsert_tag(diary_entry_id, actor_id, &normalized)
+            .await?;
 
         Ok(tag)
     }
@@ -39,11 +35,7 @@ impl<'a> CollaborationService<'a> {
             .await?;
 
         let normalized = tag_name.trim().to_ascii_lowercase();
-        daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_21)
-            .bind(diary_entry_id)
-            .bind(normalized)
-            .execute(self.pool)
-            .await?;
+        self.repo().delete_tag(diary_entry_id, &normalized).await?;
         Ok(())
     }
 
@@ -55,13 +47,7 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = daylog_db::collaboration::query_as::<_, DiaryTag>(
-            daylog_db::collaboration::SQL_COLLABORATION_22,
-        )
-        .bind(diary_entry_id)
-        .fetch_all(self.pool)
-        .await?;
-        Ok(rows)
+        Ok(self.repo().list_tags(diary_entry_id).await?)
     }
 
     // -------------------------------------------------------------------------
@@ -85,14 +71,10 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let comment = daylog_db::collaboration::query_as::<_, DiaryComment>(
-            daylog_db::collaboration::SQL_COLLABORATION_23,
-        )
-        .bind(diary_entry_id)
-        .bind(actor_id)
-        .bind(trimmed)
-        .fetch_one(self.pool)
-        .await?;
+        let comment = self
+            .repo()
+            .insert_comment(diary_entry_id, actor_id, trimmed)
+            .await?;
 
         let notified_user_ids = self
             .dispatch_rbac_filtered_mentions(
@@ -123,17 +105,13 @@ impl<'a> CollaborationService<'a> {
             return Ok(Vec::new());
         }
 
+        let repo = self.repo();
         let mut notified = Vec::new();
         let mut seen_users = HashSet::new();
 
         for token in tokens {
             let lowered = token.to_ascii_lowercase();
-            let candidate_id: Option<Uuid> = daylog_db::collaboration::query_scalar(
-                daylog_db::collaboration::SQL_COLLABORATION_24,
-            )
-            .bind(&lowered)
-            .fetch_optional(self.pool)
-            .await?;
+            let candidate_id = repo.find_active_user_by_handle(&lowered).await?;
 
             let Some(target_user_id) = candidate_id else {
                 continue;
@@ -151,12 +129,7 @@ impl<'a> CollaborationService<'a> {
             )
             .is_ok()
             {
-                daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_25)
-                    .bind(diary_entry_id)
-                    .bind(comment_id)
-                    .bind(actor_id)
-                    .bind(target_user_id)
-                    .execute(self.pool)
+                repo.insert_mention_event(diary_entry_id, comment_id, actor_id, target_user_id)
                     .await?;
                 notified.push(target_user_id);
             }
@@ -173,13 +146,7 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = daylog_db::collaboration::query_as::<_, DiaryComment>(
-            daylog_db::collaboration::SQL_COLLABORATION_26,
-        )
-        .bind(diary_entry_id)
-        .fetch_all(self.pool)
-        .await?;
-        Ok(rows)
+        Ok(self.repo().list_comments(diary_entry_id).await?)
     }
 
     pub async fn add_reaction(
@@ -198,14 +165,10 @@ impl<'a> CollaborationService<'a> {
             ));
         }
 
-        let reaction = daylog_db::collaboration::query_as::<_, DiaryReaction>(
-            daylog_db::collaboration::SQL_COLLABORATION_27,
-        )
-        .bind(diary_entry_id)
-        .bind(actor_id)
-        .bind(trimmed)
-        .fetch_one(self.pool)
-        .await?;
+        let reaction = self
+            .repo()
+            .upsert_reaction(diary_entry_id, actor_id, trimmed)
+            .await?;
 
         Ok(reaction)
     }
@@ -219,11 +182,8 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::CommentOrReactDiary)
             .await?;
 
-        daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_28)
-            .bind(diary_entry_id)
-            .bind(actor_id)
-            .bind(emoji.trim())
-            .execute(self.pool)
+        self.repo()
+            .delete_reaction(diary_entry_id, actor_id, emoji.trim())
             .await?;
         Ok(())
     }
@@ -236,25 +196,13 @@ impl<'a> CollaborationService<'a> {
         self.authorize_diary(actor_id, diary_entry_id, Operation::ReadDiary)
             .await?;
 
-        let rows = daylog_db::collaboration::query_as::<_, DiaryReaction>(
-            daylog_db::collaboration::SQL_COLLABORATION_29,
-        )
-        .bind(diary_entry_id)
-        .fetch_all(self.pool)
-        .await?;
-        Ok(rows)
+        Ok(self.repo().list_reactions(diary_entry_id).await?)
     }
 
     pub async fn list_mention_events_for_entry(
         &self,
         diary_entry_id: Uuid,
     ) -> Result<Vec<MentionNotificationEvent>, CollaborationError> {
-        let rows = daylog_db::collaboration::query_as::<_, MentionNotificationEvent>(
-            daylog_db::collaboration::SQL_COLLABORATION_30,
-        )
-        .bind(diary_entry_id)
-        .fetch_all(self.pool)
-        .await?;
-        Ok(rows)
+        Ok(self.repo().list_mention_events(diary_entry_id).await?)
     }
 }
