@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
-const systemChromium = ["/usr/bin/chromium", "/usr/bin/google-chrome"].find((p) =>
-  fs.existsSync(p),
-);
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:4173";
+const systemChromium = !process.env.CI
+  ? ["/usr/bin/chromium", "/usr/bin/google-chrome"].find((p) => fs.existsSync(p))
+  : undefined;
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:4173";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -27,8 +27,8 @@ export default defineConfig({
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined
     : {
-        command: "npm run build && ./node_modules/.bin/vite preview --host localhost --port 4173",
-        url: "http://localhost:4173",
+        command: "npm run build && ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173",
+        url: "http://127.0.0.1:4173",
         reuseExistingServer: !process.env.CI,
         timeout: 60_000,
       },
