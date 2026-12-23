@@ -8,8 +8,9 @@ use axum::{
     Json, Router,
 };
 use chrono::NaiveDate;
+use daylog_db::search::{NewEmbeddingChunk, SearchRepository};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -153,15 +154,16 @@ impl SemanticSearchService {
     ) -> Result<Uuid, SemanticSearchError> {
         let id = Uuid::new_v4();
         let vec_f64: Vec<f64> = embedding.iter().map(|v| *v as f64).collect();
-        daylog_db::search::query(daylog_db::search::SQL_SEMANTIC_SEARCH_01)
-            .bind(id)
-            .bind(entry_id)
-            .bind(owner_id)
-            .bind(entry_date)
-            .bind(chunk_text)
-            .bind(model_name)
-            .bind(vec_f64)
-            .execute(&self.pool)
+        SearchRepository::new(self.pool.clone())
+            .insert_embedding_chunk(NewEmbeddingChunk {
+                id,
+                diary_entry_id: entry_id,
+                owner_id,
+                entry_date,
+                chunk_text,
+                model_name,
+                embedding: &vec_f64,
+            })
             .await?;
         Ok(id)
     }
@@ -179,22 +181,18 @@ impl SemanticSearchService {
             return Ok(Vec::new());
         }
 
-        let rows = daylog_db::search::query(daylog_db::search::SQL_SEMANTIC_SEARCH_02)
-            .bind(allowed_owner_ids)
-            .fetch_all(&self.pool)
+        let rows = SearchRepository::new(self.pool.clone())
+            .embedding_candidates(allowed_owner_ids)
             .await?;
 
         let candidates: Vec<SemanticCandidate> = rows
             .into_iter()
-            .map(|r| {
-                let raw_vec: Vec<f64> = r.get("embedding_vector");
-                SemanticCandidate {
-                    entry_id: r.get("diary_entry_id"),
-                    owner_id: r.get("owner_id"),
-                    entry_date: r.get("entry_date"),
-                    chunk_text: r.get("chunk_text"),
-                    embedding: raw_vec.into_iter().map(|v| v as f32).collect(),
-                }
+            .map(|r| SemanticCandidate {
+                entry_id: r.diary_entry_id,
+                owner_id: r.owner_id,
+                entry_date: r.entry_date,
+                chunk_text: r.chunk_text,
+                embedding: r.embedding_vector.into_iter().map(|v| v as f32).collect(),
             })
             .collect();
 
