@@ -15,6 +15,7 @@ pub mod health;
 pub mod integrations_api;
 pub mod legacy_migration;
 pub mod mcp_server;
+pub mod middleware;
 pub mod notifications;
 pub mod org_sync;
 pub mod pull_and_push;

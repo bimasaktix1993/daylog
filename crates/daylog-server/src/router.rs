@@ -1,13 +1,6 @@
-use axum::{
-    extract::Request,
-    http::{HeaderName, HeaderValue},
-    middleware::{self, Next},
-    response::Response,
-    routing::get,
-    Json, Router,
-};
+use axum::{middleware as axum_mw, routing::get, Json, Router};
+use tower_http::compression::CompressionLayer;
 use utoipa::OpenApi;
-use uuid::Uuid;
 
 use crate::{
     admin::{admin_router, AdminService},
@@ -21,6 +14,11 @@ use crate::{
     health::health_router,
     integrations_api::build_integration_router,
     mcp_server::{mcp_router, McpService},
+    middleware::{
+        body_limit_middleware, build_cors_layer, http_trace_layer, propagate_request_id_layer,
+        rate_limit_middleware, set_request_id_layer, sync_error_request_id_middleware,
+        RateLimiters,
+    },
     notifications::{notifications_router, NotificationService},
     pull_and_push::pull_and_push_router,
     sales_context::build_sales_context_router,
@@ -30,8 +28,6 @@ use crate::{
     state::AppState,
     voice::{voice_router, VoiceConfig, VoiceService},
 };
-
-static REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
 /// Combined OpenAPI 3.1 metadata for the unified Daylog server.
 #[derive(OpenApi)]
@@ -45,26 +41,6 @@ static REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
 )]
 pub struct DaylogOpenApi;
 
-async fn request_id_middleware(mut req: Request, next: Next) -> Response {
-    let request_id = req
-        .headers()
-        .get(&REQUEST_ID_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .filter(|s| !s.trim().is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
-
-    if let Ok(val) = HeaderValue::from_str(&request_id) {
-        req.headers_mut().insert(REQUEST_ID_HEADER.clone(), val);
-    }
-
-    let mut res = next.run(req).await;
-    if let Ok(val) = HeaderValue::from_str(&request_id) {
-        res.headers_mut().insert(REQUEST_ID_HEADER.clone(), val);
-    }
-    res
-}
-
 async fn openapi_json_handler() -> Json<utoipa::openapi::OpenApi> {
     Json(DaylogOpenApi::openapi())
 }
@@ -75,8 +51,10 @@ pub fn build_app(state: AppState) -> Router {
     let ai_provider = state.ai_provider;
     let stt_provider = state.stt_provider;
     let crm_config = state.config.crm_config;
+    let cors_origins = state.config.cors_allowed_origins;
     let mcp_state = state.mcp_state;
     let pull_and_push_state = state.pull_and_push_state;
+    let rate_limiters = RateLimiters::default();
 
     Router::new()
         .route("/api/v1/openapi.json", get(openapi_json_handler))
@@ -113,5 +91,15 @@ pub fn build_app(state: AppState) -> Router {
             stt_provider,
             VoiceConfig::default(),
         )))
-        .layer(middleware::from_fn(request_id_middleware))
+        .layer(axum_mw::from_fn(body_limit_middleware))
+        .layer(axum_mw::from_fn_with_state(
+            rate_limiters,
+            rate_limit_middleware,
+        ))
+        .layer(axum_mw::from_fn(sync_error_request_id_middleware))
+        .layer(CompressionLayer::new())
+        .layer(build_cors_layer(&cors_origins))
+        .layer(http_trace_layer())
+        .layer(propagate_request_id_layer())
+        .layer(set_request_id_layer())
 }
