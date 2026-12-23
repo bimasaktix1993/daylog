@@ -1,11 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use lettre::{
     message::Mailbox, transport::smtp::authentication::Credentials, AsyncSmtpTransport,
@@ -32,15 +28,7 @@ pub enum NotificationError {
 
 impl IntoResponse for NotificationError {
     fn into_response(self) -> Response {
-        let (status, msg) = match &self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
-            Self::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
-            Self::InvalidInput(_) => (StatusCode::BAD_REQUEST, self.to_string()),
-            Self::Email(_) | Self::Database(_) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, self.to_string())
-            }
-        };
-        (status, Json(serde_json::json!({ "error": msg }))).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     response::{IntoResponse, Response},
     routing::post,
     Json, Router,
@@ -36,15 +36,7 @@ pub enum AiGatewayError {
 
 impl IntoResponse for AiGatewayError {
     fn into_response(self) -> Response {
-        let (status, msg) = match &self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
-            Self::Forbidden(_) => (StatusCode::FORBIDDEN, self.to_string()),
-            Self::InvalidRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
-            Self::QuotaExceeded(_) => (StatusCode::TOO_MANY_REQUESTS, self.to_string()),
-            Self::ProviderUnavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
-            Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
-        };
-        (status, Json(serde_json::json!({ "error": msg }))).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

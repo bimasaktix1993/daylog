@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
@@ -30,13 +30,7 @@ pub enum DashboardError {
 
 impl IntoResponse for DashboardError {
     fn into_response(self) -> Response {
-        let (status, msg) = match &self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
-            Self::Forbidden(_) => (StatusCode::FORBIDDEN, self.to_string()),
-            Self::InvalidRange(_) => (StatusCode::BAD_REQUEST, self.to_string()),
-            Self::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
-        };
-        (status, Json(serde_json::json!({ "error": msg }))).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

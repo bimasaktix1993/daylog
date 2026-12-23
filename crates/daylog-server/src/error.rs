@@ -341,3 +341,151 @@ impl From<crate::mcp_server::McpError> for AppError {
         }
     }
 }
+
+impl From<crate::sales_context::SalesContextError> for AppError {
+    fn from(err: crate::sales_context::SalesContextError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::sales_context::SalesContextError::AccessDenied(_) => Self::forbidden(msg),
+            crate::sales_context::SalesContextError::Unauthorized => Self::unauthorized(msg),
+            crate::sales_context::SalesContextError::NotFound => Self::not_found(msg),
+            crate::sales_context::SalesContextError::Db(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::dashboard::DashboardError> for AppError {
+    fn from(err: crate::dashboard::DashboardError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::dashboard::DashboardError::Unauthorized => Self::unauthorized(msg),
+            crate::dashboard::DashboardError::Forbidden(_) => Self::forbidden(msg),
+            crate::dashboard::DashboardError::InvalidRange(_) => Self::bad_request(msg),
+            crate::dashboard::DashboardError::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::semantic_search::SemanticSearchError> for AppError {
+    fn from(err: crate::semantic_search::SemanticSearchError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::semantic_search::SemanticSearchError::Unauthorized => Self::unauthorized(msg),
+            crate::semantic_search::SemanticSearchError::InvalidInput(_) => Self::bad_request(msg),
+            crate::semantic_search::SemanticSearchError::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::standalone_auth::StandaloneAuthError> for AppError {
+    fn from(err: crate::standalone_auth::StandaloneAuthError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::standalone_auth::StandaloneAuthError::Unauthorized => Self::unauthorized(msg),
+            crate::standalone_auth::StandaloneAuthError::InvitationRequired => Self::forbidden(msg),
+            crate::standalone_auth::StandaloneAuthError::InvalidInput(_) => Self::bad_request(msg),
+            crate::standalone_auth::StandaloneAuthError::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::external_idp::IdentityMigrationError> for AppError {
+    fn from(err: crate::external_idp::IdentityMigrationError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::external_idp::IdentityMigrationError::Unauthorized => Self::unauthorized(msg),
+            crate::external_idp::IdentityMigrationError::Conflict(_) => Self::conflict(msg),
+            crate::external_idp::IdentityMigrationError::InvalidInput(_) => Self::bad_request(msg),
+            crate::external_idp::IdentityMigrationError::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::ai_phase2::AiPhase2Error> for AppError {
+    fn from(err: crate::ai_phase2::AiPhase2Error) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::ai_phase2::AiPhase2Error::Unauthorized => Self::unauthorized(msg),
+            crate::ai_phase2::AiPhase2Error::Forbidden(_) => Self::forbidden(msg),
+            crate::ai_phase2::AiPhase2Error::InvalidRequest(_) => Self::bad_request(msg),
+            crate::ai_phase2::AiPhase2Error::ProviderUnavailable(_) => {
+                Self::service_unavailable(msg)
+            }
+            crate::ai_phase2::AiPhase2Error::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::comparator::ComparatorError> for AppError {
+    fn from(err: crate::comparator::ComparatorError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::comparator::ComparatorError::AccessDenied(_) => Self::forbidden(msg),
+            crate::comparator::ComparatorError::Unauthorized => Self::unauthorized(msg),
+            crate::comparator::ComparatorError::InvalidQuery(_) => Self::bad_request(msg),
+            crate::comparator::ComparatorError::Export(_) => Self::internal(msg),
+            crate::comparator::ComparatorError::Db(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::integrations_api::IntegrationApiError> for AppError {
+    fn from(err: crate::integrations_api::IntegrationApiError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::integrations_api::IntegrationApiError::Unauthorized
+            | crate::integrations_api::IntegrationApiError::InvalidWebhookSignature => {
+                Self::unauthorized(msg)
+            }
+            crate::integrations_api::IntegrationApiError::SourceNotFound
+            | crate::integrations_api::IntegrationApiError::ActivityNotFound
+            | crate::integrations_api::IntegrationApiError::EventNotFound => Self::not_found(msg),
+            crate::integrations_api::IntegrationApiError::ValidationFailed(_) => {
+                Self::unprocessable_entity(msg)
+            }
+            crate::integrations_api::IntegrationApiError::Forbidden => Self::forbidden(msg),
+            crate::integrations_api::IntegrationApiError::Db(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::notifications::NotificationError> for AppError {
+    fn from(err: crate::notifications::NotificationError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::notifications::NotificationError::Unauthorized => Self::unauthorized(msg),
+            crate::notifications::NotificationError::NotFound => Self::not_found(msg),
+            crate::notifications::NotificationError::InvalidInput(_) => Self::bad_request(msg),
+            crate::notifications::NotificationError::Email(_) => Self::internal(msg),
+            crate::notifications::NotificationError::Database(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::search::SearchError> for AppError {
+    fn from(err: crate::search::SearchError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::search::SearchError::AccessDenied(_) => Self::forbidden(msg),
+            crate::search::SearchError::Unauthorized => Self::unauthorized(msg),
+            crate::search::SearchError::NotFound => Self::not_found(msg),
+            crate::search::SearchError::Db(e) => Self::from(e),
+        }
+    }
+}
+
+impl From<crate::ai_gateway::AiGatewayError> for AppError {
+    fn from(err: crate::ai_gateway::AiGatewayError) -> Self {
+        let msg = err.to_string();
+        match err {
+            crate::ai_gateway::AiGatewayError::Unauthorized => Self::unauthorized(msg),
+            crate::ai_gateway::AiGatewayError::Forbidden(_) => Self::forbidden(msg),
+            crate::ai_gateway::AiGatewayError::InvalidRequest(_) => Self::bad_request(msg),
+            crate::ai_gateway::AiGatewayError::QuotaExceeded(_) => Self::too_many_requests(msg),
+            crate::ai_gateway::AiGatewayError::ProviderUnavailable(_) => {
+                Self::service_unavailable(msg)
+            }
+            crate::ai_gateway::AiGatewayError::Database(e) => Self::from(e),
+        }
+    }
+}

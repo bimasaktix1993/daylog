@@ -35,18 +35,7 @@ pub enum McpError {
 
 impl IntoResponse for McpError {
     fn into_response(self) -> Response {
-        let status = match &self {
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::ConfirmationRequired | Self::InvalidInput(_) => StatusCode::BAD_REQUEST,
-            Self::VersionConflict { .. } => StatusCode::CONFLICT,
-            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        };
-        (
-            status,
-            Json(serde_json::json!({ "error": self.to_string() })),
-        )
-            .into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

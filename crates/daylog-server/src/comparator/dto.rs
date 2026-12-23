@@ -1,15 +1,12 @@
 use std::collections::HashSet;
 
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday};
 use daylog_core::rbac::AccessDenied;
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sqlx::FromRow;
 use thiserror::Error;
 use uuid::Uuid;
@@ -33,20 +30,7 @@ pub enum ComparatorError {
 
 impl IntoResponse for ComparatorError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::AccessDenied(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
-            Self::InvalidQuery(_) => (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
-            Self::Export(_) => (StatusCode::INTERNAL_SERVER_ERROR, "EXPORT_FAILED"),
-            Self::Db(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
-        };
-        let body = json!({
-            "error": {
-                "code": code,
-                "message": self.to_string(),
-            }
-        });
-        (status, Json(body)).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

@@ -1,10 +1,7 @@
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use daylog_core::rbac::{AccessDenied, DataScope, Role, Subject};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sqlx::FromRow;
 use thiserror::Error;
 use uuid::Uuid;
@@ -29,19 +26,7 @@ pub enum SearchError {
 
 impl IntoResponse for SearchError {
     fn into_response(self) -> Response {
-        let (status, code) = match &self {
-            Self::AccessDenied(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
-            Self::Db(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
-        };
-        let body = json!({
-            "error": {
-                "code": code,
-                "message": self.to_string(),
-            }
-        });
-        (status, Json(body)).into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 

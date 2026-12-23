@@ -60,17 +60,7 @@ pub enum StandaloneAuthError {
 
 impl IntoResponse for StandaloneAuthError {
     fn into_response(self) -> Response {
-        let status = match &self {
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::InvitationRequired => StatusCode::FORBIDDEN,
-            Self::InvalidInput(_) => StatusCode::BAD_REQUEST,
-            Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        (
-            status,
-            Json(serde_json::json!({ "error": self.to_string() })),
-        )
-            .into_response()
+        crate::error::AppError::from(self).into_response()
     }
 }
 
