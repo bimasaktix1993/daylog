@@ -20,7 +20,7 @@ export function PresentationModeBar({
   onRunAiComparator,
 }: PresentationModeBarProps) {
   return (
-    <div className="action-row">
+    <div className="action-row" role="toolbar" aria-label="Kontrol Comparator">
       <button
         type="button"
         className="btn-secondary"
@@ -32,7 +32,12 @@ export function PresentationModeBar({
       <button type="button" className="btn-secondary" onClick={onRandomizeSeed}>
         Acak Urutan (Seed: {seed})
       </button>
-      <button type="button" className="btn-secondary" onClick={onTogglePresentation}>
+      <button
+        type="button"
+        aria-pressed={presentationMode}
+        className={presentationMode ? "btn-primary" : "btn-secondary"}
+        onClick={onTogglePresentation}
+      >
         {presentationMode ? "Keluar Presentasi" : "Mode Presentasi"}
       </button>
       <button type="button" className="btn-secondary" onClick={onShowAiSummary}>

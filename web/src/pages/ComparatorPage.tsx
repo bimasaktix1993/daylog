@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { EnsureQueryProvider } from "../api/QueryProvider";
 import { ComparatorCell, type CellStatus } from "../components/comparator/ComparatorCell";
 import { PresentationModeBar } from "../components/comparator/PresentationModeBar";
 import { EmptyState, LoadingState } from "../components/StateViews";
@@ -11,11 +12,12 @@ import {
 
 export type { CellStatus };
 
-export function ComparatorPage() {
+function ComparatorPageContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const seed = searchParams.get("seed") ?? "1";
   const [presentationMode, setPresentationMode] = useState(false);
   const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
 
   const {
     loading,
@@ -31,11 +33,63 @@ export function ComparatorPage() {
     runAiComparator,
   } = useComparatorMatrix(seed);
 
+  useEffect(() => {
+    if (!presentationMode) return;
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape") {
+        setPresentationMode(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [presentationMode]);
+
   function randomizeSeed() {
     const nextSeed = String(Math.floor(Math.random() * 1_000_000));
     const next = new URLSearchParams(searchParams);
     next.set("seed", nextSeed);
     setSearchParams(next);
+  }
+
+  const totalGridRows = visibleRows.length + (teamActivities.length > 0 ? 1 : 0);
+
+  function handleCellKeyDown(event: KeyboardEvent<HTMLTableCellElement>) {
+    const currentRow = Number(event.currentTarget.dataset.rowIndex);
+    const currentCol = Number(event.currentTarget.dataset.colIndex);
+    if (Number.isNaN(currentRow) || Number.isNaN(currentCol)) return;
+
+    let nextRow = currentRow;
+    let nextCol = currentCol;
+
+    switch (event.key) {
+      case "ArrowRight":
+        nextCol = Math.min(dates.length - 1, currentCol + 1);
+        break;
+      case "ArrowLeft":
+        nextCol = Math.max(0, currentCol - 1);
+        break;
+      case "ArrowDown":
+        nextRow = Math.min(totalGridRows - 1, currentRow + 1);
+        break;
+      case "ArrowUp":
+        nextRow = Math.max(0, currentRow - 1);
+        break;
+      case "Home":
+        nextCol = 0;
+        break;
+      case "End":
+        nextCol = Math.max(0, dates.length - 1);
+        break;
+      default:
+        return;
+    }
+
+    if (nextRow === currentRow && nextCol === currentCol) return;
+    event.preventDefault();
+    const target = tableRef.current?.querySelector<HTMLTableCellElement>(
+      `[role="gridcell"][data-row-index="${nextRow}"][data-col-index="${nextCol}"]`,
+    );
+    target?.focus();
   }
 
   if (loading) {
@@ -49,10 +103,17 @@ export function ComparatorPage() {
 
   return (
     <section
-      className="page-container"
+      className={`page-container${presentationMode ? " presentation-mode" : ""}`}
       data-presentation={presentationMode ? "true" : "false"}
     >
-      <h1>Tim &amp; Comparator</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1>Tim &amp; Comparator</h1>
+        {presentationMode && (
+          <span className="rounded-full bg-daylog-primary px-3 py-1 text-xs font-semibold text-white">
+            Mode Presentasi (Tekan Esc untuk keluar)
+          </span>
+        )}
+      </div>
 
       <PresentationModeBar
         seed={seed}
@@ -106,7 +167,12 @@ export function ComparatorPage() {
         />
       ) : (
         <div className="matrix-scroll">
-          <table className="comparator-matrix" role="grid" aria-label="Matriks Comparator">
+          <table
+            ref={tableRef}
+            className="comparator-matrix"
+            role="grid"
+            aria-label="Matriks Comparator"
+          >
             <thead>
               <tr role="row">
                 <th role="columnheader">Anggota</th>
@@ -118,13 +184,21 @@ export function ComparatorPage() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map((row) => (
+              {visibleRows.map((row, rowIndex) => (
                 <tr key={row.user_id} role="row">
                   <th scope="row" role="rowheader">
                     {row.full_name}
                   </th>
-                  {dates.map((d) => (
-                    <ComparatorCell key={`${row.user_id}-${d}`} status={row.cells[d] ?? "unknown"} />
+                  {dates.map((d, colIndex) => (
+                    <ComparatorCell
+                      key={`${row.user_id}-${d}`}
+                      status={row.cells[d] ?? "unknown"}
+                      memberName={row.full_name}
+                      date={d}
+                      rowIndex={rowIndex}
+                      colIndex={colIndex}
+                      onNavigateKeyDown={handleCellKeyDown}
+                    />
                   ))}
                 </tr>
               ))}
@@ -133,11 +207,21 @@ export function ComparatorPage() {
                   <th scope="row" role="rowheader">
                     Team/Branch Activity
                   </th>
-                  {dates.map((d) => {
+                  {dates.map((d, colIndex) => {
                     const items = teamActivities.filter((a) => a.date === d);
+                    const text = items.length > 0 ? items.map((i) => i.title).join(", ") : "—";
                     return (
-                      <td key={`tb-${d}`} role="gridcell" tabIndex={0} className="matrix-cell">
-                        {items.length > 0 ? items.map((i) => i.title).join(", ") : "—"}
+                      <td
+                        key={`tb-${d}`}
+                        role="gridcell"
+                        tabIndex={0}
+                        aria-label={`Team/Branch Activity, ${d}: ${text}`}
+                        data-row-index={visibleRows.length}
+                        data-col-index={colIndex}
+                        onKeyDown={handleCellKeyDown}
+                        className="matrix-cell"
+                      >
+                        {text}
                       </td>
                     );
                   })}
@@ -169,5 +253,13 @@ export function ComparatorPage() {
         </div>
       )}
     </section>
+  );
+}
+
+export function ComparatorPage() {
+  return (
+    <EnsureQueryProvider>
+      <ComparatorPageContent />
+    </EnsureQueryProvider>
   );
 }

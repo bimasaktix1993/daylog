@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { queryKeys } from "../api/queryClient";
 import type { CellStatus } from "../components/comparator/ComparatorCell";
 
 export interface MatrixRow {
@@ -37,56 +39,85 @@ function subtractDay(iso: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function useComparatorMatrix(seed: string) {
-  const [loadedSeed, setLoadedSeed] = useState<string | null>(null);
-  const loading = loadedSeed !== seed;
-  const [dates, setDates] = useState<string[]>([]);
-  const [rows, setRows] = useState<MatrixRow[]>([]);
-  const [teamActivities, setTeamActivities] = useState<TeamBranchActivity[]>([]);
-  const [scrollOffset, setScrollOffset] = useState(0);
-  const [aiComparator, setAiComparator] = useState<AiComparatorResult | null>(null);
+async function fetchComparatorMatrix(seed: string): Promise<ComparatorPayload | null> {
+  const res = await fetch(`/api/v1/comparator?seed=${encodeURIComponent(seed)}`, {
+    credentials: "include",
+  });
+  if (!res.ok) return null;
+  return (await res.json()) as ComparatorPayload;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/v1/comparator?seed=${encodeURIComponent(seed)}`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: ComparatorPayload | null) => {
-        if (!cancelled && data) {
-          setDates(data.dates.slice(0, MAX_COLUMNS));
-          setRows(data.rows);
-          setTeamActivities(data.team_branch_activities ?? []);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadedSeed(seed);
-        }
+export function useComparatorMatrix(seed: string) {
+  const [extraDaysState, setExtraDaysState] = useState<{ seed: string; count: number }>({
+    seed,
+    count: 0,
+  });
+  const [scrollState, setScrollState] = useState<{ seed: string; offset: number }>({
+    seed,
+    offset: 0,
+  });
+
+  const extraDays = extraDaysState.seed === seed ? extraDaysState.count : 0;
+  const scrollOffset = scrollState.seed === seed ? scrollState.offset : 0;
+
+  const matrixQuery = useQuery({
+    queryKey: queryKeys.comparatorMatrix(seed),
+    queryFn: () => fetchComparatorMatrix(seed),
+  });
+
+  const aiMutation = useMutation({
+    mutationFn: async (range: { from: string; to: string }): Promise<AiComparatorResult | null> => {
+      const res = await fetch("/api/v1/ai/comparator", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(range),
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [seed]);
+      if (!res.ok) return null;
+      return (await res.json()) as AiComparatorResult;
+    },
+  });
+
+  const baseDates = useMemo(
+    () => (matrixQuery.data?.dates ?? []).slice(0, MAX_COLUMNS),
+    [matrixQuery.data?.dates],
+  );
+
+  const dates = useMemo(() => {
+    if (baseDates.length === 0 || extraDays <= 0) return baseDates;
+    const expanded = [...baseDates];
+    for (let i = 0; i < extraDays && expanded.length < MAX_COLUMNS; i += 1) {
+      expanded.unshift(subtractDay(expanded[0]));
+    }
+    return expanded;
+  }, [baseDates, extraDays]);
+
+  const rows = matrixQuery.data?.rows ?? [];
+  const teamActivities = matrixQuery.data?.team_branch_activities ?? [];
+
+  function setScrollOffset(updater: number | ((prev: number) => number)) {
+    setScrollState((prev) => {
+      const current = prev.seed === seed ? prev.offset : 0;
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { seed, offset: next };
+    });
+  }
 
   function addPreviousDay() {
     if (dates.length >= MAX_COLUMNS || dates.length === 0) return;
-    setDates((prev) => [subtractDay(prev[0]), ...prev]);
+    setExtraDaysState((prev) => ({
+      seed,
+      count: (prev.seed === seed ? prev.count : 0) + 1,
+    }));
   }
 
   async function runAiComparator() {
     const sorted = [...dates].sort();
     const today = new Date().toISOString().slice(0, 10);
-    const res = await fetch("/api/v1/ai/comparator", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        from: sorted[0] ?? today,
-        to: sorted[sorted.length - 1] ?? today,
-      }),
+    await aiMutation.mutateAsync({
+      from: sorted[0] ?? today,
+      to: sorted[sorted.length - 1] ?? today,
     });
-    if (res.ok) {
-      setAiComparator(await res.json());
-    }
   }
 
   const isVirtualized = rows.length > VIRTUAL_WINDOW_SIZE;
@@ -95,7 +126,7 @@ export function useComparatorMatrix(seed: string) {
     : rows;
 
   return {
-    loading,
+    loading: matrixQuery.isLoading,
     dates,
     rows,
     visibleRows,
@@ -104,7 +135,7 @@ export function useComparatorMatrix(seed: string) {
     scrollOffset,
     setScrollOffset,
     addPreviousDay,
-    aiComparator,
+    aiComparator: aiMutation.data ?? null,
     runAiComparator,
   };
 }

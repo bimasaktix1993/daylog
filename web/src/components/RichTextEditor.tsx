@@ -18,25 +18,36 @@ export function RichTextToolbar({
 
   if (!editor) return null;
 
+  const isBold = editor.isActive("bold");
+  const isItalic = editor.isActive("italic");
+  const isBulletList = editor.isActive("bulletList");
+
   return (
-    <div className="tiptap-toolbar" role="toolbar" aria-label="Pemformatan teks">
+    <div
+      className="tiptap-toolbar flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2"
+      role="toolbar"
+      aria-label="Pemformatan teks"
+    >
       <button
         type="button"
-        className="btn-secondary"
+        aria-pressed={isBold}
+        className={isBold ? "btn-primary text-xs font-semibold" : "btn-secondary text-xs"}
         onClick={() => editor.chain().focus().toggleBold().run()}
       >
         Bold
       </button>
       <button
         type="button"
-        className="btn-secondary"
+        aria-pressed={isItalic}
+        className={isItalic ? "btn-primary text-xs italic" : "btn-secondary text-xs"}
         onClick={() => editor.chain().focus().toggleItalic().run()}
       >
         Italic
       </button>
       <button
         type="button"
-        className="btn-secondary"
+        aria-pressed={isBulletList}
+        className={isBulletList ? "btn-primary text-xs" : "btn-secondary text-xs"}
         onClick={() => editor.chain().focus().toggleBulletList().run()}
       >
         List

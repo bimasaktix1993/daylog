@@ -1,10 +1,20 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { queryKeys } from "../api/queryClient";
+import { EnsureQueryProvider } from "../api/QueryProvider";
 import { EmptyState } from "../components/StateViews";
 
 interface SearchHit {
   entry_id: string;
   entry_date: string;
   snippet: string;
+}
+
+interface SearchRequest {
+  query: string;
+  from: string;
+  to: string;
+  semantic: boolean;
 }
 
 interface AiFact {
@@ -27,65 +37,102 @@ interface AiQaResult {
   citations: AiCitation[];
 }
 
-export function SearchHistoryPage({ mode }: { mode: "search" | "history" }) {
+async function runSearchRequest(req: SearchRequest): Promise<SearchHit[]> {
+  if (req.semantic) {
+    const res = await fetch("/api/v1/search/semantic", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ query: req.query, limit: 20 }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: SearchHit[] };
+    return data.items ?? [];
+  }
+
+  const params = new URLSearchParams();
+  if (req.query) params.set("q", req.query);
+  if (req.from) params.set("from", req.from);
+  if (req.to) params.set("to", req.to);
+  const res = await fetch(`/api/v1/search?${params.toString()}`, { credentials: "include" });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { items?: SearchHit[] };
+  return data.items ?? [];
+}
+
+function SearchHistoryPageContent({ mode }: { mode: "search" | "history" }) {
   const [activeTab, setActiveTab] = useState<"keyword" | "ai_qa">("keyword");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [results, setResults] = useState<SearchHit[]>([]);
   const [useSemantic, setUseSemantic] = useState(false);
+  const [submittedSearch, setSubmittedSearch] = useState<SearchRequest | null>(null);
 
   const [question, setQuestion] = useState("");
-  const [qaResult, setQaResult] = useState<AiQaResult | null>(null);
-  const [qaError, setQaError] = useState<string | null>(null);
 
-  async function handleSearch(e: FormEvent) {
-    e.preventDefault();
-    if (useSemantic) {
-      const res = await fetch("/api/v1/search/semantic", {
+  const searchQuery = useQuery({
+    queryKey: submittedSearch
+      ? queryKeys.search(submittedSearch)
+      : ["search", "idle"],
+    queryFn: () =>
+      submittedSearch ? runSearchRequest(submittedSearch) : Promise.resolve([]),
+    enabled: submittedSearch !== null,
+  });
+
+  const qaMutation = useMutation({
+    mutationFn: async (payload: {
+      question: string;
+      from: string;
+      to: string;
+    }): Promise<AiQaResult> => {
+      const res = await fetch("/api/v1/ai/qa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ query, limit: 20 }),
+        body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { items?: SearchHit[] };
-        setResults(data.items ?? []);
+      if (!res.ok) {
+        throw new Error("Layanan AI Q&A sedang tidak tersedia.");
       }
-      return;
-    }
-    const params = new URLSearchParams();
-    if (query) params.set("q", query);
-    if (from) params.set("from", from);
-    if (to) params.set("to", to);
-    const res = await fetch(`/api/v1/search?${params.toString()}`, { credentials: "include" });
-    if (res.ok) {
-      const data = (await res.json()) as { items?: SearchHit[] };
-      setResults(data.items ?? []);
-    }
-  }
+      return (await res.json()) as AiQaResult;
+    },
+  });
 
-  async function handleAskAi(e: FormEvent) {
+  function handleSearch(e: FormEvent) {
     e.preventDefault();
-    setQaError(null);
-    const today = new Date().toISOString().slice(0, 10);
-    const res = await fetch("/api/v1/ai/qa", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        question,
-        from: from || today,
-        to: to || today,
-      }),
-    });
-    if (!res.ok) {
-      setQaError("Layanan AI Q&A sedang tidak tersedia.");
-      return;
+    const nextRequest: SearchRequest = {
+      query,
+      from,
+      to,
+      semantic: useSemantic,
+    };
+    const isSame =
+      submittedSearch !== null &&
+      submittedSearch.query === nextRequest.query &&
+      submittedSearch.from === nextRequest.from &&
+      submittedSearch.to === nextRequest.to &&
+      submittedSearch.semantic === nextRequest.semantic;
+
+    if (isSame) {
+      void searchQuery.refetch();
+    } else {
+      setSubmittedSearch(nextRequest);
     }
-    setQaResult((await res.json()) as AiQaResult);
   }
 
+  function handleAskAi(e: FormEvent) {
+    e.preventDefault();
+    const today = new Date().toISOString().slice(0, 10);
+    qaMutation.mutate({
+      question,
+      from: from || today,
+      to: to || today,
+    });
+  }
+
+  const results = searchQuery.data ?? [];
+  const qaResult = qaMutation.data ?? null;
+  const qaError = qaMutation.error instanceof Error ? qaMutation.error.message : null;
   const title = mode === "history" ? "Riwayat Saya" : "Pencarian";
 
   return (
@@ -136,7 +183,7 @@ export function SearchHistoryPage({ mode }: { mode: "search" | "history" }) {
               value={to}
               onChange={(e) => setTo(e.target.value)}
             />
-            <label>
+            <label className="inline-flex items-center gap-1.5 text-sm text-slate-700">
               <input
                 type="checkbox"
                 checked={useSemantic}
@@ -159,9 +206,9 @@ export function SearchHistoryPage({ mode }: { mode: "search" | "history" }) {
               }
             />
           ) : (
-            <ul>
+            <ul className="space-y-2">
               {results.map((hit) => (
-                <li key={hit.entry_id}>
+                <li key={hit.entry_id} className="card">
                   <strong>{hit.entry_date}</strong>: {hit.snippet}
                 </li>
               ))}
@@ -222,5 +269,13 @@ export function SearchHistoryPage({ mode }: { mode: "search" | "history" }) {
         </div>
       )}
     </section>
+  );
+}
+
+export function SearchHistoryPage({ mode }: { mode: "search" | "history" }) {
+  return (
+    <EnsureQueryProvider>
+      <SearchHistoryPageContent mode={mode} />
+    </EnsureQueryProvider>
   );
 }
