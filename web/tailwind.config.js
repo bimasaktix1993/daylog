@@ -1,0 +1,45 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  theme: {
+    extend: {
+      colors: {
+        daylog: {
+          brand: "#1e3a8a",
+          accent: "#1d4ed8",
+          surface: "#ffffff",
+          canvas: "#f3f4f6",
+          ink: "#111827",
+          muted: "#4b5563",
+        },
+        status: {
+          filledBg: "#dcfce7",
+          filledFg: "#14532d",
+          filledBorder: "#16a34a",
+          missingBg: "#fee2e2",
+          missingFg: "#7f1d1d",
+          missingBorder: "#dc2626",
+          draftBg: "#fef3c7",
+          draftFg: "#78350f",
+          draftBorder: "#d97706",
+          leaveBg: "#e0f2fe",
+          leaveFg: "#0c4a6e",
+          leaveBorder: "#0284c7",
+          holidayBg: "#f3e8ff",
+          holidayFg: "#581c87",
+          holidayBorder: "#9333ea",
+          offBg: "#f1f5f9",
+          offFg: "#334155",
+          offBorder: "#64748b",
+          unknownBg: "#e5e7eb",
+          unknownFg: "#1f2937",
+          unknownBorder: "#4b5563",
+          integrationBg: "#e0e7ff",
+          integrationFg: "#312e81",
+          integrationBorder: "#4f46e5",
+        },
+      },
+    },
+  },
+  plugins: [],
+};

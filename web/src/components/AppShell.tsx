@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
@@ -23,6 +24,7 @@ const ADMIN_NAV = [
 export function AppShell() {
   const { user, hasRole, logout } = useAuth();
   const isAdmin = hasRole("admin");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <div className="app-layout">
@@ -30,8 +32,26 @@ export function AppShell() {
         Lewati ke konten utama
       </a>
 
-      <aside className="sidebar" aria-label="Navigasi Daylog">
+      <header className="mobile-topbar">
         <div className="brand">Daylog</div>
+        <button
+          type="button"
+          className="btn-secondary text-sm"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="daylog-sidebar"
+          aria-label={mobileMenuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
+          onClick={() => setMobileMenuOpen((open) => !open)}
+        >
+          {mobileMenuOpen ? "Tutup Menu" : "Menu"}
+        </button>
+      </header>
+
+      <aside
+        id="daylog-sidebar"
+        className={`sidebar ${mobileMenuOpen ? "" : "sidebar-collapsed"}`}
+        aria-label="Navigasi Daylog"
+      >
+        <div className="brand hidden lg:block">Daylog</div>
 
         <nav aria-label="Navigasi Utama">
           <ul className="nav-list">
@@ -39,6 +59,7 @@ export function AppShell() {
               <li key={item.to}>
                 <NavLink
                   to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
                 >
                   {item.label}
@@ -56,6 +77,7 @@ export function AppShell() {
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
+                    onClick={() => setMobileMenuOpen(false)}
                     className={({ isActive }) => (isActive ? "nav-link active" : "nav-link")}
                   >
                     {item.label}

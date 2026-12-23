@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   fetchActivityItems,
   fetchSalesContext,
   requestAiWriting,
-  type ActivityItemDto,
   type AiWritingResponse,
   type SalesContextDto,
 } from "../api/diary";
 import { loginWithNik } from "../api/client";
+import { queryKeys } from "../api/queryClient";
+import { EnsureQueryProvider } from "../api/QueryProvider";
 import { useAuth } from "../auth/AuthContext";
 import { ActivitySidebar } from "../components/diary/ActivitySidebar";
 import { AiAssistantDialog } from "../components/diary/AiAssistantDialog";
@@ -24,8 +26,15 @@ const TEMPLATES: Record<string, string> = {
   Sales: "Prospek Dihubungi:\n- \n\nFollow-up:\n- \n\nRencana 7 Hari:\n- \n\nKendala:\n- ",
 };
 
-export function TodayDiaryPage() {
+const EMPTY_SALES_CONTEXT: SalesContextDto = {
+  leads: [],
+  activities: [],
+  upcoming_plans: [],
+};
+
+function TodayDiaryPageContent() {
   const { user, setUser } = useAuth();
+  const queryClient = useQueryClient();
   const draft = useOfflineDraftRecovery();
   const autosave = useAutosaveDiary({
     entryDate: draft.entryDate,
@@ -40,8 +49,7 @@ export function TodayDiaryPage() {
   const [reloginNik, setReloginNik] = useState(user?.employee_code ?? "");
   const [reloginPassword, setReloginPassword] = useState("");
   const [reloginError, setReloginError] = useState<string | null>(null);
-  const [activities, setActivities] = useState<ActivityItemDto[]>([]);
-  const [salesContext, setSalesContext] = useState<SalesContextDto>({ leads: [], activities: [], upcoming_plans: [] });
+  const [hiddenActivityIds, setHiddenActivityIds] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [comments, setComments] = useState<Array<{ id: string; text: string }>>([]);
@@ -52,10 +60,35 @@ export function TodayDiaryPage() {
   const [aiEditing, setAiEditing] = useState(false);
   const [aiEditedText, setAiEditedText] = useState("");
 
-  useEffect(() => {
-    void fetchActivityItems(draft.entryDate).then(setActivities);
-    if (user?.employee_code) void fetchSalesContext(user.employee_code).then(setSalesContext);
-  }, [draft.entryDate, user?.employee_code]);
+  const activitiesQuery = useQuery({
+    queryKey: queryKeys.diaryActivities(draft.entryDate),
+    queryFn: () => fetchActivityItems(draft.entryDate),
+  });
+
+  const employeeCode = user?.employee_code ?? "";
+  const salesContextQuery = useQuery({
+    queryKey: queryKeys.salesContext(employeeCode),
+    queryFn: () => fetchSalesContext(employeeCode),
+    enabled: Boolean(employeeCode),
+  });
+
+  const activities = useMemo(
+    () =>
+      (activitiesQuery.data ?? []).map((item) =>
+        hiddenActivityIds.includes(item.id)
+          ? { ...item, is_hidden_by_user: true }
+          : item,
+      ),
+    [activitiesQuery.data, hiddenActivityIds],
+  );
+
+  const salesContext = salesContextQuery.data ?? EMPTY_SALES_CONTEXT;
+
+  async function handleSaveDraft() {
+    await autosave.saveDraft();
+    void queryClient.invalidateQueries({ queryKey: ["comparator"] });
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  }
 
   async function handleRelogin(e: FormEvent) {
     e.preventDefault();
@@ -64,7 +97,7 @@ export function TodayDiaryPage() {
       setUser(await loginWithNik(reloginNik.trim(), reloginPassword));
       autosave.setShowReloginModal(false);
       setReloginPassword("");
-      await autosave.saveDraft();
+      await handleSaveDraft();
     } catch (err) {
       setReloginError(err instanceof Error ? err.message : "Login ulang gagal.");
     }
@@ -136,7 +169,7 @@ export function TodayDiaryPage() {
         />
 
         <div className="action-row">
-          <button type="button" className="btn-primary" onClick={() => void autosave.saveDraft()}>Simpan Draft</button>
+          <button type="button" className="btn-primary" onClick={() => void handleSaveDraft()}>Simpan Draft</button>
           <button type="button" className="btn-secondary" onClick={() => void handleAiAction("polish_notes")}>Rapikan dengan AI</button>
           <button type="button" className="btn-secondary" onClick={() => void handleAiAction("format_four_sections")}>Format 4 Bagian</button>
           <button type="button" className="btn-secondary" onClick={() => void handleAiAction("draft_from_activities")}>Buat Draft dari Aktivitas</button>
@@ -176,7 +209,7 @@ export function TodayDiaryPage() {
         <ActivitySidebar
           activities={activities}
           onPullActivity={(title) => draft.updateContent(`${draft.content}\n- ${title}`.trim())}
-          onHideActivity={(id) => setActivities((prev) => prev.map((a) => (a.id === id ? { ...a, is_hidden_by_user: true } : a)))}
+          onHideActivity={(id) => setHiddenActivityIds((prev) => (prev.includes(id) ? prev : [...prev, id]))}
         />
         <SalesContextPanel salesContext={salesContext} />
       </aside>
@@ -213,5 +246,13 @@ export function TodayDiaryPage() {
         </div>
       )}
     </section>
+  );
+}
+
+export function TodayDiaryPage() {
+  return (
+    <EnsureQueryProvider>
+      <TodayDiaryPageContent />
+    </EnsureQueryProvider>
   );
 }

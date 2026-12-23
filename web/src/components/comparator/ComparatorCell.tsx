@@ -1,37 +1,46 @@
-export type CellStatus =
-  | "filled"
-  | "missing"
-  | "draft_private"
-  | "on_leave"
-  | "holiday"
-  | "unscheduled"
-  | "unknown"
-  | "integration_only";
+import type { KeyboardEvent } from "react";
+import { COMPARATOR_STATUS_META, type CellStatus } from "./comparatorStatus";
 
-const STATUS_META: Record<CellStatus, { icon: string; label: string; className: string }> = {
-  filled: { icon: "✓", label: "Terisi", className: "status-filled" },
-  missing: { icon: "✗", label: "Belum Mengisi", className: "status-missing" },
-  draft_private: { icon: "✎", label: "Draft (Pribadi)", className: "status-draft" },
-  on_leave: { icon: "◔", label: "Cuti", className: "status-leave" },
-  holiday: { icon: "★", label: "Libur", className: "status-holiday" },
-  unscheduled: { icon: "—", label: "Tidak Dijadwalkan", className: "status-off" },
-  unknown: { icon: "?", label: "Status Tidak Diketahui", className: "status-unknown" },
-  integration_only: {
-    icon: "⚡",
-    label: "Hanya Aktivitas Integrasi",
-    className: "status-integration",
-  },
-};
+export type { CellStatus };
 
 interface ComparatorCellProps {
   status: CellStatus;
+  memberName?: string;
+  date?: string;
+  rowIndex?: number;
+  colIndex?: number;
+  onNavigateKeyDown?: (event: KeyboardEvent<HTMLTableCellElement>) => void;
 }
 
-export function ComparatorCell({ status }: ComparatorCellProps) {
-  const meta = STATUS_META[status] ?? STATUS_META.unknown;
+export function ComparatorCell({
+  status,
+  memberName,
+  date,
+  rowIndex,
+  colIndex,
+  onNavigateKeyDown,
+}: ComparatorCellProps) {
+  const meta = COMPARATOR_STATUS_META[status] ?? COMPARATOR_STATUS_META.unknown;
+  const ariaLabel =
+    memberName && date ? `${memberName}, ${date}: ${meta.label}` : meta.label;
+
   return (
-    <td role="gridcell" tabIndex={0} className={`matrix-cell ${meta.className}`}>
-      <span aria-hidden="true">{meta.icon}</span> {meta.label}
+    <td
+      role="gridcell"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      data-status={status}
+      data-row-index={rowIndex}
+      data-col-index={colIndex}
+      onKeyDown={onNavigateKeyDown}
+      className={`matrix-cell ${meta.className}`}
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="font-bold">
+          {meta.icon}
+        </span>
+        <span>{meta.label}</span>
+      </span>
     </td>
   );
 }
