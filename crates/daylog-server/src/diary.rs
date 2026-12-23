@@ -9,7 +9,10 @@ use axum::routing::{patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
-use daylog_db::{AuditLogRepository, CreateAuditLog};
+use daylog_db::{
+    diary::{DiaryEntryRecord, DiaryEntryVersionRecord, DiaryRepository},
+    AuditLogRepository, CreateAuditLog,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
@@ -42,6 +45,39 @@ pub struct DiaryEntryVersion {
     pub edit_reason: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+impl From<DiaryEntryRecord> for DiaryEntry {
+    fn from(r: DiaryEntryRecord) -> Self {
+        Self {
+            id: r.id,
+            user_id: r.user_id,
+            entry_date: r.entry_date,
+            content_html: r.content_html,
+            content_json: r.content_json,
+            status: r.status,
+            version: r.version,
+            published_at: r.published_at,
+            locked_at: r.locked_at,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        }
+    }
+}
+
+impl From<DiaryEntryVersionRecord> for DiaryEntryVersion {
+    fn from(r: DiaryEntryVersionRecord) -> Self {
+        Self {
+            id: r.id,
+            diary_entry_id: r.diary_entry_id,
+            version_number: r.version_number,
+            content_snapshot: r.content_snapshot,
+            content_json_snapshot: r.content_json_snapshot,
+            edited_by: r.edited_by,
+            edit_reason: r.edit_reason,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -288,11 +324,10 @@ impl<'a> DiaryService<'a> {
     }
 
     async fn fetch_by_id(&self, entry_id: Uuid) -> Result<Option<DiaryEntry>, DiaryError> {
-        let row = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_01)
-            .bind(entry_id)
-            .fetch_optional(self.pool)
+        let row = DiaryRepository::new(self.pool.clone())
+            .get_by_id(entry_id)
             .await?;
-        Ok(row)
+        Ok(row.map(DiaryEntry::from))
     }
 
     async fn record_version_snapshot(
@@ -301,14 +336,15 @@ impl<'a> DiaryService<'a> {
         edited_by: Uuid,
         edit_reason: Option<&str>,
     ) -> Result<(), DiaryError> {
-        daylog_db::diary::query(daylog_db::diary::SQL_DIARY_02)
-            .bind(entry.id)
-            .bind(entry.version)
-            .bind(&entry.content_html)
-            .bind(&entry.content_json)
-            .bind(edited_by)
-            .bind(edit_reason)
-            .execute(self.pool)
+        DiaryRepository::new(self.pool.clone())
+            .insert_version(
+                entry.id,
+                entry.version,
+                &entry.content_html,
+                &entry.content_json,
+                edited_by,
+                edit_reason,
+            )
             .await?;
         Ok(())
     }
@@ -321,16 +357,12 @@ impl<'a> DiaryService<'a> {
         content_json: JsonValue,
     ) -> Result<DiaryEntry, DiaryError> {
         let sanitized_html = sanitize_diary_html(raw_html);
-        let res = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_03)
-            .bind(user_id)
-            .bind(entry_date)
-            .bind(sanitized_html)
-            .bind(content_json)
-            .fetch_one(self.pool)
+        let res = DiaryRepository::new(self.pool.clone())
+            .create_draft(user_id, entry_date, &sanitized_html, content_json)
             .await;
 
         match res {
-            Ok(entry) => Ok(entry),
+            Ok(entry) => Ok(entry.into()),
             Err(sqlx::Error::Database(db_err)) if db_err.code().as_deref() == Some("23505") => {
                 Err(DiaryError::AlreadyExists)
             }
@@ -360,14 +392,16 @@ impl<'a> DiaryService<'a> {
         }
 
         let sanitized_html = sanitize_diary_html(raw_html);
-        let updated = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_04)
-            .bind(sanitized_html)
-            .bind(content_json)
-            .bind(entry_id)
-            .bind(actor_id)
-            .bind(expected_version)
-            .fetch_optional(self.pool)
-            .await?;
+        let updated = DiaryRepository::new(self.pool.clone())
+            .update_entry_content(
+                &sanitized_html,
+                content_json,
+                entry_id,
+                actor_id,
+                expected_version,
+            )
+            .await?
+            .map(DiaryEntry::from);
 
         let Some(updated) = updated else {
             let current = self
@@ -409,12 +443,10 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::EntryLocked);
         }
 
-        let published = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_05)
-            .bind(entry_id)
-            .bind(actor_id)
-            .bind(expected_version)
-            .fetch_optional(self.pool)
-            .await?;
+        let published = DiaryRepository::new(self.pool.clone())
+            .publish_entry(entry_id, actor_id, expected_version)
+            .await?
+            .map(DiaryEntry::from);
 
         let Some(published) = published else {
             let current = self
@@ -460,10 +492,8 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::CannotDeleteNonDraft);
         }
 
-        daylog_db::diary::query(daylog_db::diary::SQL_DIARY_06)
-            .bind(entry_id)
-            .bind(actor_id)
-            .execute(self.pool)
+        DiaryRepository::new(self.pool.clone())
+            .delete_draft(entry_id, actor_id)
             .await?;
         Ok(())
     }
@@ -472,12 +502,10 @@ impl<'a> DiaryService<'a> {
         &self,
         entry_id: Uuid,
     ) -> Result<Vec<DiaryEntryVersion>, DiaryError> {
-        let rows =
-            daylog_db::diary::query_as::<_, DiaryEntryVersion>(daylog_db::diary::SQL_DIARY_07)
-                .bind(entry_id)
-                .fetch_all(self.pool)
-                .await?;
-        Ok(rows)
+        let rows = DiaryRepository::new(self.pool.clone())
+            .list_versions(entry_id)
+            .await?;
+        Ok(rows.into_iter().map(DiaryEntryVersion::from).collect())
     }
 
     /// Locks all published entries whose H+1 23:59:59 edit window has elapsed in the organization's timezone.
@@ -494,13 +522,11 @@ impl<'a> DiaryService<'a> {
         // Once `local_today` is at least `entry_date + 2 days`, `entry_date <= local_today - 2 days` locks.
         let lock_cutoff_date = local_today - Duration::days(2);
 
-        let result = daylog_db::diary::query(daylog_db::diary::SQL_DIARY_08)
-            .bind(now)
-            .bind(lock_cutoff_date)
-            .execute(self.pool)
+        let rows_affected = DiaryRepository::new(self.pool.clone())
+            .lock_published_entries_before(now, lock_cutoff_date)
             .await?;
 
-        Ok(result.rows_affected())
+        Ok(rows_affected)
     }
 
     pub async fn admin_unlock(
@@ -514,10 +540,10 @@ impl<'a> DiaryService<'a> {
             return Err(DiaryError::UnlockReasonRequired);
         }
 
-        let unlocked = daylog_db::diary::query_as::<_, DiaryEntry>(daylog_db::diary::SQL_DIARY_09)
-            .bind(entry_id)
-            .fetch_optional(self.pool)
+        let unlocked = DiaryRepository::new(self.pool.clone())
+            .unlock_entry(entry_id)
             .await?
+            .map(DiaryEntry::from)
             .ok_or(DiaryError::NotFound)?;
 
         let audit = AuditLogRepository::new(self.pool);

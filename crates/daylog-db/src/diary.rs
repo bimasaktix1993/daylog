@@ -5,35 +5,6 @@ use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use sqlx::{
-    postgres::PgArguments,
-    query::{Query, QueryAs, QueryScalar},
-    FromRow, Postgres,
-};
-
-#[inline]
-pub fn query<'q>(sql: &'q str) -> Query<'q, Postgres, PgArguments> {
-    sqlx::query(sql)
-}
-
-#[inline]
-pub fn query_as<'q, DB, O>(sql: &'q str) -> QueryAs<'q, DB, O, DB::Arguments<'q>>
-where
-    DB: sqlx::Database,
-    O: for<'r> FromRow<'r, DB::Row>,
-{
-    sqlx::query_as(sql)
-}
-
-#[inline]
-pub fn query_scalar<'q, DB, O>(sql: &'q str) -> QueryScalar<'q, DB, O, DB::Arguments<'q>>
-where
-    DB: sqlx::Database,
-    (O,): for<'r> FromRow<'r, DB::Row>,
-{
-    sqlx::query_scalar(sql)
-}
-
 #[derive(Debug, Clone)]
 pub struct DiaryEntryRecord {
     pub id: Uuid,
