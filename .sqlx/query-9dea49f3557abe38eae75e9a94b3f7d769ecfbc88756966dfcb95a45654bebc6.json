@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_holiday, is_workday FROM work_calendars WHERE calendar_date = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_holiday",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_workday",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9dea49f3557abe38eae75e9a94b3f7d769ecfbc88756966dfcb95a45654bebc6"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO mention_notification_events\n                (diary_entry_id, comment_id, actor_id, mentioned_user_id, status)\n            VALUES ($1, $2, $3, $4, 'pending')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7495b9c9231cef856d4b0c174374e11d446e6070fec4f8b7498c36c5c90e82fe"
+}

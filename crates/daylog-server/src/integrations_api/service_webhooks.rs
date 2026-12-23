@@ -1,4 +1,5 @@
 use super::*;
+use daylog_db::integrations::ActivityPatch;
 
 impl<'a> IntegrationApiService<'a> {
     pub async fn patch_activity(
@@ -11,20 +12,22 @@ impl<'a> IntegrationApiService<'a> {
             parse_rfc3339_with_offset(&request.source_updated_at, "source_updated_at")?
                 .with_timezone(&Utc);
 
-        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_12,
-        )
-        .bind(source_id)
-        .bind(external_id)
-        .bind(incoming_ts)
-        .bind(request.title)
-        .bind(request.description)
-        .bind(request.status)
-        .bind(request.source_url)
-        .bind(request.metadata)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(IntegrationApiError::ActivityNotFound)?;
+        let updated = self
+            .repo()
+            .patch_activity(
+                source_id,
+                external_id,
+                incoming_ts,
+                ActivityPatch {
+                    title: request.title,
+                    description: request.description,
+                    status: request.status,
+                    source_url: request.source_url,
+                    metadata: request.metadata,
+                },
+            )
+            .await?
+            .ok_or(IntegrationApiError::ActivityNotFound)?;
 
         Ok(updated)
     }
@@ -38,15 +41,11 @@ impl<'a> IntegrationApiService<'a> {
         let incoming_ts =
             parse_rfc3339_with_offset(source_updated_at, "source_updated_at")?.with_timezone(&Utc);
 
-        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_13,
-        )
-        .bind(source_id)
-        .bind(external_id)
-        .bind(incoming_ts)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(IntegrationApiError::ActivityNotFound)?;
+        let updated = self
+            .repo()
+            .soft_delete_activity(source_id, external_id, incoming_ts)
+            .await?
+            .ok_or(IntegrationApiError::ActivityNotFound)?;
 
         Ok(updated)
     }
@@ -55,12 +54,7 @@ impl<'a> IntegrationApiService<'a> {
         &self,
         source_id: Uuid,
     ) -> Result<Vec<IntegrationEvent>, IntegrationApiError> {
-        let rows = daylog_db::integrations::query_as::<_, IntegrationEvent>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_14,
-        )
-        .bind(source_id)
-        .fetch_all(self.pool)
-        .await?;
+        let rows = self.repo().review_queue(source_id).await?;
         Ok(rows)
     }
 
@@ -68,13 +62,11 @@ impl<'a> IntegrationApiService<'a> {
         &self,
         event_id: Uuid,
     ) -> Result<ActivityItemResult, IntegrationApiError> {
-        let event = daylog_db::integrations::query_as::<_, IntegrationEvent>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_15,
-        )
-        .bind(event_id)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(IntegrationApiError::EventNotFound)?;
+        let event = self
+            .repo()
+            .event_by_id(event_id)
+            .await?
+            .ok_or(IntegrationApiError::EventNotFound)?;
 
         let item: ActivityPayload = serde_json::from_value(event.payload).map_err(|e| {
             IntegrationApiError::ValidationFailed(format!("Payload replay invalid: {e}"))
@@ -89,10 +81,8 @@ impl<'a> IntegrationApiService<'a> {
         } else {
             "queued_for_mapping"
         };
-        daylog_db::integrations::query(daylog_db::integrations::SQL_INTEGRATIONS_API_16)
-            .bind(event_id)
-            .bind(new_status)
-            .execute(self.pool)
+        self.repo()
+            .update_event_status(event_id, new_status)
             .await?;
 
         Ok(result)
@@ -104,11 +94,7 @@ impl<'a> IntegrationApiService<'a> {
         actor_id: Uuid,
         hidden: bool,
     ) -> Result<ActivityItem, IntegrationApiError> {
-        let existing_owner: Option<Option<Uuid>> =
-            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_INTEGRATIONS_API_17)
-                .bind(activity_id)
-                .fetch_optional(self.pool)
-                .await?;
+        let existing_owner = self.repo().activity_owner(activity_id).await?;
 
         match existing_owner {
             None => return Err(IntegrationApiError::ActivityNotFound),
@@ -116,13 +102,7 @@ impl<'a> IntegrationApiService<'a> {
             _ => return Err(IntegrationApiError::Forbidden),
         }
 
-        let updated = daylog_db::integrations::query_as::<_, ActivityItem>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_18,
-        )
-        .bind(activity_id)
-        .bind(hidden)
-        .fetch_one(self.pool)
-        .await?;
+        let updated = self.repo().set_hidden_by_user(activity_id, hidden).await?;
         Ok(updated)
     }
 
@@ -135,14 +115,10 @@ impl<'a> IntegrationApiService<'a> {
         date: NaiveDate,
         include_hidden: bool,
     ) -> Result<Vec<ActivityItem>, IntegrationApiError> {
-        let rows = daylog_db::integrations::query_as::<_, ActivityItem>(
-            daylog_db::integrations::SQL_INTEGRATIONS_API_19,
-        )
-        .bind(owner_id)
-        .bind(date)
-        .bind(include_hidden)
-        .fetch_all(self.pool)
-        .await?;
+        let rows = self
+            .repo()
+            .activities_for_user_date(owner_id, date, include_hidden)
+            .await?;
         Ok(rows)
     }
 }

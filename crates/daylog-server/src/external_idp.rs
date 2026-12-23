@@ -7,6 +7,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
+use daylog_db::users::UsersRepository;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use thiserror::Error;
@@ -112,9 +113,8 @@ impl ExternalIdpService {
         }
         let val = serde_json::to_value(config)
             .map_err(|e| IdentityMigrationError::InvalidInput(e.to_string()))?;
-        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_01)
-            .bind(val)
-            .execute(&self.pool)
+        UsersRepository::new(self.pool.clone())
+            .save_external_idp_config(val)
             .await?;
         Ok(())
     }
@@ -134,19 +134,15 @@ impl ExternalIdpService {
             ));
         }
         let mut tx = self.pool.begin().await?;
-        let user_id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_EXTERNAL_IDP_02)
-            .bind(nik)
-            .bind(email.trim().to_lowercase())
-            .bind(full_name.trim())
-            .fetch_one(&mut *tx)
-            .await?;
+        let user_id = UsersRepository::upsert_scim_user(
+            &mut *tx,
+            nik,
+            &email.trim().to_lowercase(),
+            full_name.trim(),
+        )
+        .await?;
 
-        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_03)
-            .bind(user_id)
-            .bind(provider)
-            .bind(subject)
-            .execute(&mut *tx)
-            .await?;
+        UsersRepository::upsert_active_identity(&mut *tx, user_id, provider, subject).await?;
 
         tx.commit().await?;
         Ok(user_id)
@@ -168,10 +164,7 @@ impl ExternalIdpService {
 
         let mut tx = self.pool.begin().await?;
 
-        let existing_rows: Vec<(String, String, Uuid)> =
-            daylog_db::users::query_as(daylog_db::users::SQL_EXTERNAL_IDP_04)
-                .fetch_all(&mut *tx)
-                .await?;
+        let existing_rows = UsersRepository::list_active_identity_subjects(&mut *tx).await?;
         let existing_map: HashMap<(String, String), Uuid> = existing_rows
             .into_iter()
             .map(|(p, s, u)| ((p, s), u))
@@ -186,24 +179,23 @@ impl ExternalIdpService {
         }
 
         for entry in mappings {
-            daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_05)
-                .bind(entry.user_id)
-                .bind(&entry.target_provider)
-                .execute(&mut *tx)
-                .await?;
+            UsersRepository::revoke_other_provider_identities(
+                &mut *tx,
+                entry.user_id,
+                &entry.target_provider,
+            )
+            .await?;
 
-            daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_06)
-                .bind(entry.user_id)
-                .bind(&entry.target_provider)
-                .bind(&entry.target_subject)
-                .execute(&mut *tx)
-                .await?;
+            UsersRepository::rebind_identity(
+                &mut *tx,
+                entry.user_id,
+                &entry.target_provider,
+                &entry.target_subject,
+            )
+            .await?;
         }
 
-        daylog_db::users::query(daylog_db::users::SQL_EXTERNAL_IDP_07)
-            .bind(target_mode)
-            .execute(&mut *tx)
-            .await?;
+        UsersRepository::set_identity_mode(&mut *tx, target_mode).await?;
 
         tx.commit().await?;
         Ok(mappings.len())
@@ -275,10 +267,9 @@ async fn dry_run_handler(
     Json(req): Json<DryRunRequest>,
 ) -> Result<Json<DryRunReport>, IdentityMigrationError> {
     let _actor = extract_actor_id(&headers)?;
-    let rows: Vec<(String, String, Uuid)> =
-        daylog_db::users::query_as(daylog_db::users::SQL_EXTERNAL_IDP_08)
-            .fetch_all(&service.pool)
-            .await?;
+    let rows = UsersRepository::new(service.pool.clone())
+        .active_identity_subjects()
+        .await?;
     let existing_map: HashMap<(String, String), Uuid> =
         rows.into_iter().map(|(p, s, u)| ((p, s), u)).collect();
     Ok(Json(dry_run_identity_migration(

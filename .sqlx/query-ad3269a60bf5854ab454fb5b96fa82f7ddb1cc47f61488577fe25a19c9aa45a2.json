@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE installation_settings\n            SET settings_json = jsonb_set(\n                COALESCE(settings_json, '{}'::jsonb),\n                '{external_idp}',\n                $1,\n                true\n            )\n            WHERE singleton_key = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad3269a60bf5854ab454fb5b96fa82f7ddb1cc47f61488577fe25a19c9aa45a2"
+}

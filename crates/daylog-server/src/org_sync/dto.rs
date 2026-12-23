@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -47,16 +47,7 @@ pub struct NusaworkSyncJob {
     pub requested_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize)]
-pub struct WorkCalendarDay {
-    pub id: Uuid,
-    pub calendar_date: NaiveDate,
-    pub is_holiday: bool,
-    pub is_workday: bool,
-    pub label: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
+pub use daylog_db::org::WorkCalendarDay;
 
 #[derive(Debug, Error)]
 pub enum OrgSyncError {

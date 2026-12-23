@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT ur.user_id\n            FROM user_roles ur\n            JOIN users u ON u.id = ur.user_id AND u.status = 'active'\n            WHERE ur.role_code = 'admin'\n              AND ur.is_active = TRUE\n              AND ur.revoked_at IS NULL\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b569ef6349fae6f8fc60c5cad4a45a3ebb2ccf7f083064424120c6a26fe2f918"
+}

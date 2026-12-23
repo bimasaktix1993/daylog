@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tags (diary_entry_id, author_id, tag_name) VALUES ($1, $2, 'release')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9eb6e663c07664f84fcc20fdc563ed5c7ecfa52cbb380892768100e405da9797"
+}

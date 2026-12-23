@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO diary_embedding_chunks (id, diary_entry_id, owner_id, entry_date, chunk_text, model_name)\n        VALUES ($1, $2, $3, $4, 'no vector', 'test-model')\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "805c5e766c1c97a21c7dda87eb697a0a28b19f4b866c229b82fd24514f589b10"
+}

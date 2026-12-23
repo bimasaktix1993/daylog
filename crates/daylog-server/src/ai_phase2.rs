@@ -10,9 +10,10 @@ use axum::{
 };
 use chrono::NaiveDate;
 use daylog_core::ai_governance::{build_safe_prompt, AI_GENERATED_LABEL};
+use daylog_db::ai::{AiRepository, AuthorizedEntriesQuery};
 use daylog_integrations::ai_provider::{AiCompletionRequest, AiProvider, AiProviderError};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -153,10 +154,8 @@ async fn load_authorized_entries(
     to: NaiveDate,
     limit: usize,
 ) -> Result<Vec<AuthorizedEntry>, AiPhase2Error> {
-    let role_rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_PHASE2_01)
-        .bind(actor_id)
-        .fetch_all(pool)
-        .await?;
+    let repo = AiRepository::new(pool.clone());
+    let role_rows = repo.role_assignments(actor_id).await?;
 
     let mut has_global_read = false;
     let mut allowed_branches: HashSet<Uuid> = HashSet::new();
@@ -164,11 +163,7 @@ async fn load_authorized_entries(
     let mut allowed_teams: HashSet<Uuid> = HashSet::new();
     let mut is_manager = false;
 
-    for row in role_rows {
-        let role_code: String = row.get("role_code");
-        let scope_type: String = row.get("scope_type");
-        let target: Option<Uuid> = row.get("scope_target_id");
-
+    for (role_code, scope_type, target) in role_rows {
         // Pure Administrator never reads diary content without separate viewer/manager scope.
         if role_code == "admin" {
             continue;
@@ -203,27 +198,28 @@ async fn load_authorized_entries(
     let dept_vec: Vec<Uuid> = allowed_departments.into_iter().collect();
     let team_vec: Vec<Uuid> = allowed_teams.into_iter().collect();
 
-    let rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_PHASE2_02)
-        .bind(from)
-        .bind(to)
-        .bind(actor_id)
-        .bind(has_global_read)
-        .bind(&branch_vec)
-        .bind(&dept_vec)
-        .bind(&team_vec)
-        .bind(is_manager)
-        .bind(limit as i64)
-        .fetch_all(pool)
+    let rows = repo
+        .authorized_diary_entries(&AuthorizedEntriesQuery {
+            from,
+            to,
+            actor_id,
+            has_global_read,
+            branch_ids: &branch_vec,
+            department_ids: &dept_vec,
+            team_ids: &team_vec,
+            is_manager,
+            limit: limit as i64,
+        })
         .await?;
 
     Ok(rows
         .into_iter()
         .map(|r| AuthorizedEntry {
-            id: r.get("id"),
-            owner_id: r.get("user_id"),
-            owner_name: r.get("full_name"),
-            entry_date: r.get("entry_date"),
-            content_plain: r.get("content_html"),
+            id: r.id,
+            owner_id: r.user_id,
+            owner_name: r.full_name,
+            entry_date: r.entry_date,
+            content_plain: r.content_html,
         })
         .collect())
 }

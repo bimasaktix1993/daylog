@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, output_text, model, redaction_count, citations\n            FROM ai_generations\n            WHERE cache_key = $1\n              AND status = 'succeeded'\n              AND created_at >= $2\n            ORDER BY created_at DESC\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "output_text",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "redaction_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "citations",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e798cbb40207d89895b6fd85b8ff3bfdab65576f02b72dca5e2d17b033128c65"
+}

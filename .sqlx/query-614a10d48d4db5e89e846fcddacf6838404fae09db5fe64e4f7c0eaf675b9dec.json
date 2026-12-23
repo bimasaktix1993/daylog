@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT provider_subject, user_id FROM user_identities WHERE provider = 'nusawork'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "provider_subject",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "614a10d48d4db5e89e846fcddacf6838404fae09db5fe64e4f7c0eaf675b9dec"
+}

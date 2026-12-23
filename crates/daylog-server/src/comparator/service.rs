@@ -11,9 +11,8 @@ impl<'a> ComparatorService<'a> {
 
     pub(super) async fn load_subject(&self, user_id: Uuid) -> Result<Subject, ComparatorError> {
         let status_str: Option<String> =
-            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_01)
-                .bind(user_id)
-                .fetch_optional(self.pool)
+            daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+                .user_status(user_id)
                 .await?;
         let Some(status_str) = status_str else {
             return Err(ComparatorError::Unauthorized);
@@ -25,9 +24,8 @@ impl<'a> ComparatorService<'a> {
         };
 
         let role_rows: Vec<(String, String, Option<Uuid>)> =
-            daylog_db::comparator::query_as(daylog_db::comparator::SQL_COMPARATOR_02)
-                .bind(user_id)
-                .fetch_all(self.pool)
+            daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+                .active_roles(user_id)
                 .await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
@@ -41,16 +39,13 @@ impl<'a> ComparatorService<'a> {
         }
 
         let team_ids: Vec<Uuid> =
-            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_03)
-                .bind(user_id)
-                .fetch_all(self.pool)
+            daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+                .active_team_ids(user_id)
                 .await?;
 
-        let edge_rows = daylog_db::comparator::query_as::<_, ReportingEdgeRow>(
-            daylog_db::comparator::SQL_COMPARATOR_04,
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let edge_rows = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .reporting_edges()
+            .await?;
         let edges: Vec<ReportingEdge> = edge_rows
             .into_iter()
             .map(|r| ReportingEdge {
@@ -93,8 +88,8 @@ impl<'a> ComparatorService<'a> {
         }
 
         let holidays_db: Vec<NaiveDate> =
-            daylog_db::comparator::query_scalar(daylog_db::comparator::SQL_COMPARATOR_05)
-                .fetch_all(self.pool)
+            daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+                .holidays()
                 .await?;
         let holiday_set: HashSet<NaiveDate> = holidays_db.iter().copied().collect();
 
@@ -124,15 +119,13 @@ impl<'a> ComparatorService<'a> {
         let min_date = dates[0];
         let max_date = dates[dates.len() - 1];
 
-        let all_active_users = daylog_db::comparator::query_as::<_, EmployeeRow>(
-            daylog_db::comparator::SQL_COMPARATOR_06,
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let all_active_users = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .active_employees()
+            .await?;
 
         let membership_rows: Vec<(Uuid, Uuid)> =
-            daylog_db::comparator::query_as(daylog_db::comparator::SQL_COMPARATOR_07)
-                .fetch_all(self.pool)
+            daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+                .active_team_memberships()
                 .await?;
         let mut user_teams: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
         for (uid, tid) in membership_rows {
@@ -214,37 +207,25 @@ impl<'a> ComparatorService<'a> {
             }
         }
 
-        let diary_rows = daylog_db::comparator::query_as::<_, DiaryCellRow>(
-            daylog_db::comparator::SQL_COMPARATOR_08,
-        )
-        .bind(min_date)
-        .bind(max_date)
-        .fetch_all(self.pool)
-        .await?;
+        let diary_rows = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .diary_cells(min_date, max_date)
+            .await?;
         let mut diary_map: HashMap<(Uuid, NaiveDate), DiaryCellRow> = HashMap::new();
         for d in diary_rows {
             diary_map.insert((d.user_id, d.entry_date), d);
         }
 
-        let leave_rows = daylog_db::comparator::query_as::<_, LeaveCellRow>(
-            daylog_db::comparator::SQL_COMPARATOR_09,
-        )
-        .bind(min_date)
-        .bind(max_date)
-        .fetch_all(self.pool)
-        .await?;
+        let leave_rows = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .approved_leaves(min_date, max_date)
+            .await?;
         let mut leave_map: HashMap<(Uuid, NaiveDate), String> = HashMap::new();
         for l in leave_rows {
             leave_map.insert((l.user_id, l.leave_date), l.leave_type);
         }
 
-        let act_counts = daylog_db::comparator::query_as::<_, ActivityCountRow>(
-            daylog_db::comparator::SQL_COMPARATOR_10,
-        )
-        .bind(min_date)
-        .bind(max_date)
-        .fetch_all(self.pool)
-        .await?;
+        let act_counts = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .activity_counts(min_date, max_date)
+            .await?;
         let mut act_map: HashMap<(Uuid, NaiveDate), i64> = HashMap::new();
         for a in act_counts {
             act_map.insert((a.user_id, a.activity_date), a.cnt);
@@ -305,13 +286,9 @@ impl<'a> ComparatorService<'a> {
         }
 
         // Separate Team/Branch Activity rows (BR-008: no fake user accounts)
-        let tb_rows = daylog_db::comparator::query_as::<_, TeamBranchRowDb>(
-            daylog_db::comparator::SQL_COMPARATOR_11,
-        )
-        .bind(min_date)
-        .bind(max_date)
-        .fetch_all(self.pool)
-        .await?;
+        let tb_rows = daylog_db::comparator::ComparatorRepository::new(self.pool.clone())
+            .team_branch_activities(min_date, max_date)
+            .await?;
 
         let team_branch_activities = tb_rows
             .into_iter()

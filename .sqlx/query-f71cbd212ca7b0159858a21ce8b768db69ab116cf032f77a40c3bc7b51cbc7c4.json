@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO user_identities (user_id, provider, provider_subject, is_active)\n            VALUES ($1, 'google', $2, TRUE)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f71cbd212ca7b0159858a21ce8b768db69ab116cf032f77a40c3bc7b51cbc7c4"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS(\n                SELECT 1 FROM user_roles\n                WHERE user_id = $1\n                  AND role_code = $2\n                  AND scope_type = $3\n                  AND is_active = TRUE\n                  AND revoked_at IS NULL\n            ) AS \"exists!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ff5a8a748508f93d0c22a0335f751a8f838ea9f730e60c62c99d6ad903ca805e"
+}

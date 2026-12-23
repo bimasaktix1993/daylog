@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO notifications (\n                user_id, notification_type, title, body,\n                reference_type, reference_id, channel, email_status\n            )\n            VALUES ($1, $2, $3, $4, 'diary_entry', $5, 'in_app', $6)\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a213dbacb4ba2637d9686bdc600ca913405de156efa9c9442ab9c7d4be282a05"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE installation_settings\n            SET identity_mode = $1\n            WHERE singleton_key = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3122b62b3c85962cbafdd08ea7628edbd845cffdde07137c2d7c3114e6ade5f9"
+}

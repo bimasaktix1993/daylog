@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO work_calendars (calendar_date, is_holiday, is_workday) VALUES ($1, TRUE, FALSE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c835d031a0d2e674c2a341a8fc4f12c141141a9d113bc436fc835e9d1a242ab"
+}

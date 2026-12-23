@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(*) AS \"count!\"\n            FROM ai_generations\n            WHERE user_id = $1\n              AND status = 'succeeded'\n              AND created_at >= date_trunc('month', NOW() AT TIME ZONE 'UTC')\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2c94ca1b78ec2f17b6be6e0acaf9ab49704d6b13a3f47803a982543eb0e49867"
+}

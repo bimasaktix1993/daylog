@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE installation_settings\n            SET identity_mode = 'standalone',\n                settings_json = jsonb_set(\n                    COALESCE(settings_json, '{}'::jsonb),\n                    '{google_signup_policy}',\n                    '\"invitation_only\"'::jsonb,\n                    true\n                )\n            WHERE singleton_key = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "111745e4a3c8b5e9cc92f8b5ed9ecea2ea3cdfa095c85e425e91da51c6a175f8"
+}

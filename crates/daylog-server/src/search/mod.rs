@@ -8,6 +8,7 @@ pub(crate) use daylog_core::rbac::{
     DiaryStatus, Operation, ReportingEdge, ResourceTarget, Role, RoleAssignment, Subject,
     UserStatus,
 };
+pub(crate) use daylog_db::search::{DiaryDayRow, SearchFilter, SearchRepository};
 pub(crate) use serde::Deserialize;
 pub(crate) use sqlx::PgPool;
 pub(crate) use std::collections::{HashMap, HashSet};

@@ -7,7 +7,7 @@ async fn healthz_handler() -> (StatusCode, Json<serde_json::Value>) {
 }
 
 async fn readyz_handler(State(pool): State<PgPool>) -> (StatusCode, Json<serde_json::Value>) {
-    match sqlx::query_scalar::<_, i32>("SELECT 1")
+    match sqlx::query_scalar!(r#"SELECT 1 AS "ok!""#)
         .fetch_one(&pool)
         .await
     {

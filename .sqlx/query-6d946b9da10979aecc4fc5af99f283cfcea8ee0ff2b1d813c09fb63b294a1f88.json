@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO notifications (\n                user_id, notification_type, title, body, channel, email_status\n            )\n            VALUES ($1, 'integration_failure', $2, $3, 'in_app', 'pending')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d946b9da10979aecc4fc5af99f283cfcea8ee0ff2b1d813c09fb63b294a1f88"
+}

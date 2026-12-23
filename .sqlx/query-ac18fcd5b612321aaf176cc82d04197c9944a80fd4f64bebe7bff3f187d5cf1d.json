@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT COUNT(DISTINCT de.id)::BIGINT AS \"count!\"\n            FROM diary_entries de\n            INNER JOIN users u ON u.id = de.user_id\n            WHERE (de.status IN ('published', 'locked') OR de.user_id = $1)\n              AND (\n                  $2 = TRUE\n                  OR de.user_id = $1\n                  OR de.user_id = ANY($3)\n                  OR u.primary_branch_id = ANY($4)\n                  OR u.primary_dept_id = ANY($5)\n                  OR EXISTS (\n                      SELECT 1 FROM team_memberships tm\n                      WHERE tm.user_id = de.user_id AND tm.team_id = ANY($6)\n                  )\n              )\n              AND ($7::UUID IS NULL OR de.user_id = $7)\n              AND ($8::DATE IS NULL OR de.entry_date >= $8)\n              AND ($9::DATE IS NULL OR de.entry_date <= $9)\n              AND ($10::UUID IS NULL OR u.primary_branch_id = $10)\n              AND ($11::UUID IS NULL OR u.primary_dept_id = $11)\n              AND (\n                  $12::UUID IS NULL OR EXISTS (\n                      SELECT 1 FROM team_memberships tm\n                      WHERE tm.user_id = de.user_id AND tm.team_id = $12\n                  )\n              )\n              AND (\n                  $13::TEXT IS NULL OR EXISTS (\n                      SELECT 1 FROM tags tg\n                      WHERE tg.diary_entry_id = de.id AND tg.tag_name = $13\n                  )\n              )\n              AND (\n                  $14::TEXT IS NULL OR EXISTS (\n                      SELECT 1 FROM activity_items ai\n                      INNER JOIN integration_sources s ON s.id = ai.integration_source_id\n                      WHERE ai.user_id = de.user_id\n                        AND ai.activity_date = de.entry_date\n                        AND ai.is_deleted = FALSE\n                        AND s.slug = $14\n                  )\n              )\n              AND (\n                  $15::TEXT IS NULL\n                  OR to_tsvector('simple', COALESCE(de.content_html, '')) @@ plainto_tsquery('simple', $15)\n                  OR EXISTS (\n                      SELECT 1 FROM comments c\n                      WHERE c.diary_entry_id = de.id\n                        AND to_tsvector('simple', COALESCE(c.body, '')) @@ plainto_tsquery('simple', $15)\n                  )\n                  OR EXISTS (\n                      SELECT 1 FROM activity_items ai\n                      WHERE ai.user_id = de.user_id\n                        AND ai.activity_date = de.entry_date\n                        AND ai.is_deleted = FALSE\n                        AND to_tsvector('simple', COALESCE(ai.title, '') || ' ' || COALESCE(ai.description, ''))\n                            @@ plainto_tsquery('simple', $15)\n                  )\n              )\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "Uuid",
+        "Date",
+        "Date",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ac18fcd5b612321aaf176cc82d04197c9944a80fd4f64bebe7bff3f187d5cf1d"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE user_identities\n            SET is_active = FALSE, revoked_at = NOW()\n            WHERE user_id = $1 AND provider <> $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f604374367489cba0d7cfe4c9ff29e51109a7dc2117f47e3fae55cabc817da7"
+}

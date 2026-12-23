@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO activity_items (\n            integration_source_id, external_id, user_id, activity_type, title,\n            activity_date, activity_timestamp, source_updated_at, is_deleted\n        )\n        VALUES ($1, $2, $3, 'commit', $4, $5, NOW(), NOW(), $6)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Date",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b44ca1895ca4f859a65b501393ebd1f304c489476b156fefd7633e5de924143a"
+}

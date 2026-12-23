@@ -11,10 +11,11 @@ use chrono::{NaiveDate, Utc};
 use daylog_core::ai_governance::{
     build_safe_prompt, SummaryScope, WritingAction, AI_GENERATED_LABEL,
 };
+use daylog_db::ai::{AiRepository, FailedGeneration, SucceededGeneration};
 use daylog_integrations::ai_provider::{AiCompletionRequest, AiProvider, AiProviderError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -128,20 +129,16 @@ impl AiGatewayService {
         }
     }
 
+    fn repo(&self) -> AiRepository {
+        AiRepository::new(self.pool.clone())
+    }
+
     async fn has_role(&self, user_id: Uuid, role_code: &str) -> Result<bool, AiGatewayError> {
-        let exists = daylog_db::ai::query_scalar::<_, bool>(daylog_db::ai::SQL_AI_GATEWAY_01)
-            .bind(user_id)
-            .bind(role_code)
-            .fetch_one(&self.pool)
-            .await?;
-        Ok(exists)
+        Ok(self.repo().has_active_role(user_id, role_code).await?)
     }
 
     async fn ensure_quota(&self, user_id: Uuid, feature: &str) -> Result<(), AiGatewayError> {
-        let daily_used: i64 = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_02)
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await?;
+        let daily_used: i64 = self.repo().daily_succeeded_count(user_id).await?;
 
         if daily_used >= self.config.daily_limit {
             self.record_failure(user_id, feature, "quota_exceeded", "daily quota exceeded")
@@ -152,10 +149,7 @@ impl AiGatewayService {
             )));
         }
 
-        let monthly_used: i64 = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_03)
-            .bind(user_id)
-            .fetch_one(&self.pool)
-            .await?;
+        let monthly_used: i64 = self.repo().monthly_succeeded_count(user_id).await?;
 
         if monthly_used >= self.config.monthly_limit {
             self.record_failure(user_id, feature, "quota_exceeded", "monthly quota exceeded")
@@ -170,15 +164,17 @@ impl AiGatewayService {
     }
 
     async fn record_failure(&self, user_id: Uuid, feature: &str, status: &str, message: &str) {
-        let _ = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_04)
-            .bind(user_id)
-            .bind(feature)
-            .bind(self.provider.vendor().as_str())
-            .bind(self.provider.model())
-            .bind(AI_GENERATED_LABEL)
-            .bind(status)
-            .bind(message)
-            .execute(&self.pool)
+        let _ = self
+            .repo()
+            .insert_failed_generation(&FailedGeneration {
+                user_id,
+                feature,
+                provider: self.provider.vendor().as_str(),
+                model: self.provider.model(),
+                ai_label: AI_GENERATED_LABEL,
+                status,
+                error_message: message,
+            })
             .await;
     }
 
@@ -218,19 +214,21 @@ impl AiGatewayService {
 
         let citations_json =
             serde_json::to_value(&ctx.citations).unwrap_or_else(|_| serde_json::json!([]));
-        let generation_id: Uuid = daylog_db::ai::query_scalar(daylog_db::ai::SQL_AI_GATEWAY_05)
-            .bind(ctx.user_id)
-            .bind(ctx.feature)
-            .bind(self.provider.vendor().as_str())
-            .bind(&completion.model)
-            .bind(completion.prompt_tokens)
-            .bind(completion.completion_tokens)
-            .bind(ctx.redaction_count as i32)
-            .bind(AI_GENERATED_LABEL)
-            .bind(citations_json)
-            .bind(ctx.cache_key)
-            .bind(&completion.content)
-            .fetch_one(&self.pool)
+        let generation_id: Uuid = self
+            .repo()
+            .insert_succeeded_generation(&SucceededGeneration {
+                user_id: ctx.user_id,
+                feature: ctx.feature,
+                provider: self.provider.vendor().as_str(),
+                model: &completion.model,
+                prompt_tokens: completion.prompt_tokens,
+                completion_tokens: completion.completion_tokens,
+                redaction_count: ctx.redaction_count as i32,
+                ai_label: AI_GENERATED_LABEL,
+                citations: citations_json,
+                cache_key: ctx.cache_key.as_deref(),
+                output_text: &completion.content,
+            })
             .await?;
 
         Ok(AiGenerationResponse {
@@ -263,17 +261,16 @@ impl AiGatewayService {
         }
 
         if req.action == WritingAction::DraftFromActivities {
-            let rows = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_06)
-                .bind(user_id)
-                .bind(req.entry_date)
-                .fetch_all(&self.pool)
+            let rows = self
+                .repo()
+                .activities_for_date(user_id, req.entry_date)
                 .await?;
 
             for (idx, r) in rows.into_iter().enumerate() {
-                let id: Uuid = r.get("id");
-                let title: String = r.get("title");
-                let desc: Option<String> = r.get("description");
-                let activity_date: NaiveDate = r.get("activity_date");
+                let id = r.id;
+                let title = r.title;
+                let desc = r.description;
+                let activity_date = r.activity_date;
                 let content = match desc {
                     Some(d) if !d.is_empty() => format!("{title}: {d}"),
                     _ => title,
@@ -287,16 +284,15 @@ impl AiGatewayService {
                 });
             }
         } else {
-            let row = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_07)
-                .bind(user_id)
-                .bind(req.entry_date)
-                .fetch_optional(&self.pool)
+            let row = self
+                .repo()
+                .diary_entry_for_date(user_id, req.entry_date)
                 .await?;
 
             if let Some(r) = row {
-                let id: Uuid = r.get("id");
-                let html: String = r.get("content_html");
-                let entry_date: NaiveDate = r.get("entry_date");
+                let id = r.id;
+                let html = r.content_html;
+                let entry_date = r.entry_date;
                 if blocks.is_empty() && !html.trim().is_empty() {
                     blocks.push(("diary_entry".to_string(), html));
                 }
@@ -362,11 +358,8 @@ impl AiGatewayService {
         // Pre-retrieval RBAC: fetch ONLY rows actor is authorized to read.
         let rows = match req.scope {
             SummaryScope::Personal => {
-                daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_08)
-                    .bind(actor_id)
-                    .bind(req.from)
-                    .bind(req.to)
-                    .fetch_all(&self.pool)
+                self.repo()
+                    .personal_diary_entries(actor_id, req.from, req.to)
                     .await?
             }
             SummaryScope::Team | SummaryScope::ComparatorBriefing => {
@@ -379,11 +372,8 @@ impl AiGatewayService {
                 }
                 // Strictly excludes other users' drafts (`status IN ('published', 'locked')`)
                 // and scopes to active direct/dotted/delegated reports or shared active teams.
-                daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_09)
-                    .bind(actor_id)
-                    .bind(req.from)
-                    .bind(req.to)
-                    .fetch_all(&self.pool)
+                self.repo()
+                    .team_diary_entries(actor_id, req.from, req.to)
                     .await?
             }
         };
@@ -403,11 +393,11 @@ impl AiGatewayService {
         hasher.update(req.to.to_string().as_bytes());
 
         for r in rows {
-            let id: Uuid = r.get("id");
-            let owner_id: Uuid = r.get("user_id");
-            let entry_date: NaiveDate = r.get("entry_date");
-            let html: String = r.get("content_html");
-            let version: i32 = r.get("version");
+            let id = r.id;
+            let owner_id = r.user_id;
+            let entry_date = r.entry_date;
+            let html = r.content_html;
+            let version: i32 = r.version;
 
             hasher.update(id.as_bytes());
             hasher.update(version.to_le_bytes());
@@ -433,27 +423,21 @@ impl AiGatewayService {
         // Check team/comparator summary cache before calling provider or consuming quota.
         if let Some(key) = &cache_key {
             let cutoff = Utc::now() - chrono::Duration::seconds(self.config.summary_cache_ttl_secs);
-            let cached_row = daylog_db::ai::query(daylog_db::ai::SQL_AI_GATEWAY_10)
-                .bind(key)
-                .bind(cutoff)
-                .fetch_optional(&self.pool)
-                .await?;
+            let cached_row = self.repo().cached_summary(key, cutoff).await?;
 
             if let Some(cr) = cached_row {
-                let output_text: String = cr
-                    .get::<Option<String>, _>("output_text")
-                    .unwrap_or_default();
+                let output_text: String = cr.output_text.unwrap_or_default();
                 let cached_citations: Vec<AiCitation> =
-                    serde_json::from_value(cr.get("citations")).unwrap_or_default();
+                    serde_json::from_value(cr.citations).unwrap_or_default();
                 return Ok(AiGenerationResponse {
-                    generation_id: cr.get("id"),
+                    generation_id: cr.id,
                     feature: feature.to_string(),
                     label: AI_GENERATED_LABEL.to_string(),
                     auto_applied: false,
                     cached: true,
                     content: output_text,
-                    model: cr.get("model"),
-                    redaction_count: cr.get::<i32, _>("redaction_count") as usize,
+                    model: cr.model,
+                    redaction_count: cr.redaction_count as usize,
                     citations: cached_citations,
                 });
             }

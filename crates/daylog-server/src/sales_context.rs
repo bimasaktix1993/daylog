@@ -11,9 +11,10 @@ use daylog_core::rbac::{
     authorize, resolve_active_subordinates, AccessDenied, DataScope, DiaryResource, DiaryStatus,
     Operation, ReportingEdge, ResourceTarget, Role, RoleAssignment, Subject, UserStatus,
 };
+use daylog_db::integrations::IntegrationsRepository;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use sqlx::{FromRow, PgPool};
+use sqlx::PgPool;
 use thiserror::Error;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
@@ -99,35 +100,6 @@ struct RemoteCrmPayload {
     upcoming_plans: Vec<RemoteCrmItem>,
 }
 
-#[derive(FromRow)]
-struct SalesUserRow {
-    id: Uuid,
-    nik: String,
-    primary_branch_id: Option<Uuid>,
-    primary_dept_id: Option<Uuid>,
-}
-
-#[derive(FromRow)]
-struct LocalActivityRow {
-    external_id: String,
-    activity_type: String,
-    title: String,
-    description: Option<String>,
-    activity_date: NaiveDate,
-    activity_timestamp: DateTime<Utc>,
-    source_url: Option<String>,
-    status: String,
-    metadata: JsonValue,
-}
-
-#[derive(FromRow)]
-struct ReportingEdgeRow {
-    employee_id: Uuid,
-    manager_id: Uuid,
-    effective_from: DateTime<Utc>,
-    effective_to: Option<DateTime<Utc>>,
-}
-
 fn is_within_window(date: NaiveDate, start: NaiveDate, end: NaiveDate) -> bool {
     date >= start && date <= end
 }
@@ -169,12 +141,13 @@ impl<'a> SalesContextService<'a> {
         Self { pool, crm }
     }
 
+    fn repo(&self) -> IntegrationsRepository {
+        IntegrationsRepository::new(self.pool.clone())
+    }
+
     async fn load_subject(&self, user_id: Uuid) -> Result<Subject, SalesContextError> {
-        let status_str: Option<String> =
-            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_01)
-                .bind(user_id)
-                .fetch_optional(self.pool)
-                .await?;
+        let repo = self.repo();
+        let status_str = repo.user_status(user_id).await?;
         let Some(status_str) = status_str else {
             return Err(SalesContextError::NotFound);
         };
@@ -184,11 +157,7 @@ impl<'a> SalesContextService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> =
-            daylog_db::integrations::query_as(daylog_db::integrations::SQL_SALES_CONTEXT_02)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let role_rows = repo.active_roles(user_id).await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -200,17 +169,9 @@ impl<'a> SalesContextService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> =
-            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_03)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let team_ids = repo.active_team_ids(user_id).await?;
 
-        let edge_rows = daylog_db::integrations::query_as::<_, ReportingEdgeRow>(
-            daylog_db::integrations::SQL_SALES_CONTEXT_04,
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let edge_rows = repo.reporting_edges().await?;
         let edges: Vec<ReportingEdge> = edge_rows
             .into_iter()
             .map(|r| ReportingEdge {
@@ -277,19 +238,13 @@ impl<'a> SalesContextService<'a> {
             .checked_add_days(Days::new(days as u64))
             .unwrap_or(reference_date);
 
-        let target_user = daylog_db::integrations::query_as::<_, SalesUserRow>(
-            daylog_db::integrations::SQL_SALES_CONTEXT_05,
-        )
-        .bind(nik)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(SalesContextError::NotFound)?;
+        let repo = self.repo();
+        let target_user = repo
+            .active_sales_user_by_nik(nik)
+            .await?
+            .ok_or(SalesContextError::NotFound)?;
 
-        let owner_teams: Vec<Uuid> =
-            daylog_db::integrations::query_scalar(daylog_db::integrations::SQL_SALES_CONTEXT_06)
-                .bind(target_user.id)
-                .fetch_all(self.pool)
-                .await?;
+        let owner_teams = repo.active_team_ids(target_user.id).await?;
 
         let subject = self.load_subject(actor_id).await?;
         let resource = DiaryResource {
@@ -305,14 +260,9 @@ impl<'a> SalesContextService<'a> {
             &ResourceTarget::Diary(resource),
         )?;
 
-        let local_rows = daylog_db::integrations::query_as::<_, LocalActivityRow>(
-            daylog_db::integrations::SQL_SALES_CONTEXT_07,
-        )
-        .bind(target_user.id)
-        .bind(reference_date)
-        .bind(window_end)
-        .fetch_all(self.pool)
-        .await?;
+        let local_rows = repo
+            .local_activities_in_window(target_user.id, reference_date, window_end)
+            .await?;
 
         let mut new_leads = Vec::new();
         let mut activity_logs = Vec::new();

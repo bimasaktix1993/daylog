@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE user_identities\n            SET is_active = FALSE, revoked_at = NOW()\n            WHERE user_id = $1 AND is_active = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c93fc9555e9178d0f146dfacd9fbe1a2a014424ce56c08ea500cf7cd3b0aea5"
+}

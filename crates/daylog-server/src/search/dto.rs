@@ -1,8 +1,7 @@
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{Duration, NaiveDate};
 use daylog_core::rbac::{AccessDenied, DataScope, Role, Subject};
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -126,39 +125,4 @@ pub(super) fn compile_sql_rbac_scope(subject: &Subject) -> SqlRbacScope {
     }
 
     scope
-}
-
-#[derive(FromRow)]
-pub(super) struct ReportingEdgeRow {
-    pub(super) employee_id: Uuid,
-    pub(super) manager_id: Uuid,
-    pub(super) effective_from: DateTime<Utc>,
-    pub(super) effective_to: Option<DateTime<Utc>>,
-}
-
-#[derive(FromRow)]
-pub(super) struct SearchHitRow {
-    pub(super) id: Uuid,
-    pub(super) user_id: Option<Uuid>,
-    pub(super) entry_date: NaiveDate,
-    pub(super) snippet: String,
-}
-
-#[derive(FromRow)]
-pub(super) struct DiaryDayRow {
-    pub(super) id: Uuid,
-    pub(super) entry_date: NaiveDate,
-    pub(super) status: String,
-}
-
-#[derive(FromRow)]
-pub(super) struct LeaveDayRow {
-    pub(super) leave_date: NaiveDate,
-    pub(super) leave_type: String,
-}
-
-#[derive(FromRow)]
-pub(super) struct ActivityDayCountRow {
-    pub(super) activity_date: NaiveDate,
-    pub(super) cnt: i64,
 }

@@ -10,28 +10,23 @@ impl AdminService {
         Self { pool }
     }
 
+    pub(super) fn repo(&self) -> OrgRepository {
+        OrgRepository::new(self.pool.clone())
+    }
+
     pub(super) async fn has_role_with_scope(
         &self,
         user_id: Uuid,
         role_code: &str,
         scope_type: Option<&str>,
     ) -> Result<bool, AdminError> {
+        let repo = self.repo();
         let exists = match scope_type {
             Some(scope) => {
-                daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_ADMIN_01)
-                    .bind(user_id)
-                    .bind(role_code)
-                    .bind(scope)
-                    .fetch_one(&self.pool)
+                repo.has_active_role_with_scope(user_id, role_code, scope)
                     .await?
             }
-            None => {
-                daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_ADMIN_02)
-                    .bind(user_id)
-                    .bind(role_code)
-                    .fetch_one(&self.pool)
-                    .await?
-            }
+            None => repo.has_active_role(user_id, role_code).await?,
         };
         Ok(exists)
     }
@@ -52,14 +47,15 @@ impl AdminService {
         entity_id: Option<Uuid>,
         metadata: Value,
     ) -> Result<(), AdminError> {
-        daylog_db::org::query(daylog_db::org::SQL_ADMIN_03)
-            .bind(actor_id)
-            .bind(category.as_db_str())
-            .bind(action)
-            .bind(entity_type)
-            .bind(entity_id)
-            .bind(metadata)
-            .execute(&self.pool)
+        self.repo()
+            .insert_audit_log(
+                actor_id,
+                category.as_db_str(),
+                action,
+                entity_type,
+                entity_id,
+                metadata,
+            )
             .await?;
         Ok(())
     }
@@ -69,26 +65,23 @@ impl AdminService {
         actor_id: Uuid,
     ) -> Result<InstallationSettingsDto, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let row = daylog_db::org::query(daylog_db::org::SQL_ADMIN_04)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| {
-                AdminError::NotFound("installation_settings not initialized".to_string())
-            })?;
+        let row = self.repo().installation_settings().await?.ok_or_else(|| {
+            AdminError::NotFound("installation_settings not initialized".to_string())
+        })?;
 
         Ok(InstallationSettingsDto {
-            organization_name: row.get("organization_name"),
-            default_timezone: row.get("default_timezone"),
-            identity_mode: row.get("identity_mode"),
-            google_sso_enabled: row.get("google_sso_enabled"),
-            google_allowed_domains: row.get("google_allowed_domains"),
-            local_auth_enabled: row.get("local_auth_enabled"),
-            edit_lock_hours_after_day_end: row.get("edit_lock_hours_after_day_end"),
-            work_days: row.get("work_days"),
-            diary_retention_days: row.get("diary_retention_days"),
-            audit_log_retention_days: row.get("audit_log_retention_days"),
-            ai_daily_quota_per_user: row.get("ai_daily_quota_per_user"),
-            settings_json: row.get("settings_json"),
+            organization_name: row.organization_name,
+            default_timezone: row.default_timezone,
+            identity_mode: row.identity_mode,
+            google_sso_enabled: row.google_sso_enabled,
+            google_allowed_domains: row.google_allowed_domains,
+            local_auth_enabled: row.local_auth_enabled,
+            edit_lock_hours_after_day_end: row.edit_lock_hours_after_day_end,
+            work_days: row.work_days,
+            diary_retention_days: row.diary_retention_days,
+            audit_log_retention_days: row.audit_log_retention_days,
+            ai_daily_quota_per_user: row.ai_daily_quota_per_user,
+            settings_json: row.settings_json,
         })
     }
 
@@ -136,20 +129,22 @@ impl AdminService {
             ));
         }
 
-        let settings_id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_05)
-            .bind(&req.organization_name)
-            .bind(&req.default_timezone)
-            .bind(&req.identity_mode)
-            .bind(req.google_sso_enabled)
-            .bind(&req.google_allowed_domains)
-            .bind(req.local_auth_enabled)
-            .bind(req.edit_lock_hours_after_day_end)
-            .bind(&req.work_days)
-            .bind(req.diary_retention_days)
-            .bind(req.audit_log_retention_days)
-            .bind(req.ai_daily_quota_per_user)
-            .bind(&req.settings_json)
-            .fetch_one(&self.pool)
+        let settings_id = self
+            .repo()
+            .upsert_installation_settings(&InstallationSettingsValues {
+                organization_name: req.organization_name.clone(),
+                default_timezone: req.default_timezone.clone(),
+                identity_mode: req.identity_mode.clone(),
+                google_sso_enabled: req.google_sso_enabled,
+                google_allowed_domains: req.google_allowed_domains.clone(),
+                local_auth_enabled: req.local_auth_enabled,
+                edit_lock_hours_after_day_end: req.edit_lock_hours_after_day_end,
+                work_days: req.work_days.clone(),
+                diary_retention_days: req.diary_retention_days,
+                audit_log_retention_days: req.audit_log_retention_days,
+                ai_daily_quota_per_user: req.ai_daily_quota_per_user,
+                settings_json: req.settings_json.clone(),
+            })
             .await?;
 
         self.write_audit(
@@ -178,12 +173,14 @@ impl AdminService {
         req: UpdateCalendarDayRequest,
     ) -> Result<Uuid, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_06)
-            .bind(req.calendar_date)
-            .bind(req.is_holiday)
-            .bind(req.is_workday)
-            .bind(&req.label)
-            .fetch_one(&self.pool)
+        let id = self
+            .repo()
+            .upsert_calendar_day_id(
+                req.calendar_date,
+                req.is_holiday,
+                req.is_workday,
+                req.label.as_deref(),
+            )
             .await?;
 
         self.write_audit(
@@ -223,13 +220,15 @@ impl AdminService {
             return Err(AdminError::InvalidInput("invalid scope_type".to_string()));
         }
 
-        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_07)
-            .bind(req.user_id)
-            .bind(&req.role_code)
-            .bind(&req.scope_type)
-            .bind(req.scope_target_id)
-            .bind(req.is_active)
-            .fetch_one(&self.pool)
+        let id = self
+            .repo()
+            .upsert_user_role(
+                req.user_id,
+                &req.role_code,
+                &req.scope_type,
+                req.scope_target_id,
+                req.is_active,
+            )
             .await?;
 
         self.write_audit(
@@ -256,18 +255,16 @@ impl AdminService {
         actor_id: Uuid,
     ) -> Result<Vec<IntegrationSourceSummary>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_08)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = self.repo().list_integration_sources().await?;
 
         Ok(rows
             .into_iter()
             .map(|r| IntegrationSourceSummary {
-                id: r.get("id"),
-                name: r.get("name"),
-                source_type: r.get("source_type"),
-                is_active: r.get("is_active"),
-                created_at: r.get("created_at"),
+                id: r.id,
+                name: r.name,
+                source_type: r.source_type,
+                is_active: r.is_active,
+                created_at: r.created_at,
             })
             .collect())
     }
@@ -279,12 +276,10 @@ impl AdminService {
         is_active: bool,
     ) -> Result<(), AdminError> {
         self.ensure_admin(actor_id).await?;
-        let affected = daylog_db::org::query(daylog_db::org::SQL_ADMIN_09)
-            .bind(source_id)
-            .bind(is_active)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
+        let affected = self
+            .repo()
+            .set_integration_source_active(source_id, is_active)
+            .await?;
         if affected == 0 {
             return Err(AdminError::NotFound(
                 "integration source not found".to_string(),

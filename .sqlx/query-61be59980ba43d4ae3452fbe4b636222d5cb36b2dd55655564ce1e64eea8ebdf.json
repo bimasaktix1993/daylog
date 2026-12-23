@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO reactions (diary_entry_id, author_id, emoji)\n            VALUES ($1, $2, $3)\n            ON CONFLICT (diary_entry_id, author_id, emoji) DO UPDATE SET emoji = EXCLUDED.emoji\n            RETURNING\n                id,\n                diary_entry_id,\n                author_id,\n                emoji,\n                created_at AS \"created_at: DateTime<Utc>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "diary_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "author_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "emoji",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "61be59980ba43d4ae3452fbe4b636222d5cb36b2dd55655564ce1e64eea8ebdf"
+}

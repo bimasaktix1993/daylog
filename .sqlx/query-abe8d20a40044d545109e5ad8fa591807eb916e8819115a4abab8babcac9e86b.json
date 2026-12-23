@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO organizational_units (external_id, type, name, status)\n            VALUES ($1, $2, $3, 'active')\n            ON CONFLICT (type, external_id) DO UPDATE SET\n                name = EXCLUDED.name,\n                status = 'active'\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "abe8d20a40044d545109e5ad8fa591807eb916e8819115a4abab8babcac9e86b"
+}

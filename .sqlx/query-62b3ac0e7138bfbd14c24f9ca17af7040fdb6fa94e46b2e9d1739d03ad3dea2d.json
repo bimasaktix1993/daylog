@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO work_calendars (calendar_date, is_holiday, is_workday, label)\n            VALUES ($1, $2, $3, $4)\n            ON CONFLICT (calendar_date) DO UPDATE SET\n                is_holiday = EXCLUDED.is_holiday,\n                is_workday = EXCLUDED.is_workday,\n                label = EXCLUDED.label\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Bool",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "62b3ac0e7138bfbd14c24f9ca17af7040fdb6fa94e46b2e9d1739d03ad3dea2d"
+}

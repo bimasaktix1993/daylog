@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT identity_mode, settings_json->>'google_signup_policy' AS google_signup_policy\n            FROM installation_settings\n            WHERE singleton_key = TRUE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "identity_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "google_signup_policy",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "f3502b3b994cc184440d6bee4f868509d4fe27c8fc1c31ac815c0bc056525ed6"
+}

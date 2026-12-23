@@ -9,12 +9,13 @@ impl<'a> SearchService<'a> {
         Self { pool }
     }
 
+    fn repo(&self) -> SearchRepository {
+        SearchRepository::new(self.pool.clone())
+    }
+
     pub(super) async fn load_subject(&self, user_id: Uuid) -> Result<Subject, SearchError> {
-        let status_str: Option<String> =
-            daylog_db::search::query_scalar(daylog_db::search::SQL_SEARCH_01)
-                .bind(user_id)
-                .fetch_optional(self.pool)
-                .await?;
+        let repo = self.repo();
+        let status_str = repo.user_status(user_id).await?;
         let Some(status_str) = status_str else {
             return Err(SearchError::Unauthorized);
         };
@@ -24,11 +25,7 @@ impl<'a> SearchService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> =
-            daylog_db::search::query_as(daylog_db::search::SQL_SEARCH_02)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let role_rows = repo.active_roles(user_id).await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -40,15 +37,9 @@ impl<'a> SearchService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> = daylog_db::search::query_scalar(daylog_db::search::SQL_SEARCH_03)
-            .bind(user_id)
-            .fetch_all(self.pool)
-            .await?;
+        let team_ids = repo.active_team_ids(user_id).await?;
 
-        let edge_rows =
-            daylog_db::search::query_as::<_, ReportingEdgeRow>(daylog_db::search::SQL_SEARCH_04)
-                .fetch_all(self.pool)
-                .await?;
+        let edge_rows = repo.reporting_edges().await?;
         let edges: Vec<ReportingEdge> = edge_rows
             .into_iter()
             .map(|r| ReportingEdge {
@@ -116,52 +107,33 @@ impl<'a> SearchService<'a> {
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        let total_count: i64 = daylog_db::search::query_scalar(daylog_db::search::SQL_SEARCH_05)
-            .bind(scope.self_user_id)
-            .bind(scope.allow_global)
-            .bind(&scope.subordinate_ids)
-            .bind(&scope.branch_ids)
-            .bind(&scope.dept_ids)
-            .bind(&scope.team_ids)
-            .bind(query.employee_id)
-            .bind(query.date_from)
-            .bind(query.date_to)
-            .bind(query.branch_id)
-            .bind(query.dept_id)
-            .bind(query.team_id)
-            .bind(tag_filter.as_deref())
-            .bind(source_filter)
-            .bind(kw)
-            .fetch_one(self.pool)
-            .await?;
-
-        let rows = daylog_db::search::query_as::<_, SearchHitRow>(daylog_db::search::SQL_SEARCH_06)
-            .bind(scope.self_user_id)
-            .bind(scope.allow_global)
-            .bind(&scope.subordinate_ids)
-            .bind(&scope.branch_ids)
-            .bind(&scope.dept_ids)
-            .bind(&scope.team_ids)
-            .bind(query.employee_id)
-            .bind(query.date_from)
-            .bind(query.date_to)
-            .bind(query.branch_id)
-            .bind(query.dept_id)
-            .bind(query.team_id)
-            .bind(tag_filter.as_deref())
-            .bind(source_filter)
-            .bind(kw)
-            .bind(per_page)
-            .bind(offset)
-            .fetch_all(self.pool)
-            .await?;
+        let filter = SearchFilter {
+            self_user_id: scope.self_user_id,
+            allow_global: scope.allow_global,
+            subordinate_ids: &scope.subordinate_ids,
+            branch_ids: &scope.branch_ids,
+            dept_ids: &scope.dept_ids,
+            team_ids: &scope.team_ids,
+            employee_id: query.employee_id,
+            date_from: query.date_from,
+            date_to: query.date_to,
+            branch_id: query.branch_id,
+            dept_id: query.dept_id,
+            team_id: query.team_id,
+            tag: tag_filter.as_deref(),
+            source_slug: source_filter,
+            keyword: kw,
+        };
+        let repo = self.repo();
+        let total_count = repo.count_entries(&filter).await?;
+        let rows = repo.search_entries(&filter, per_page, offset).await?;
 
         let hits = rows
             .into_iter()
             .map(|r| SearchHit {
                 kind: "diary_entry".to_string(),
                 id: r.id,
-                user_id: r.user_id,
+                user_id: Some(r.user_id),
                 entry_date: r.entry_date,
                 snippet: r.snippet,
             })
@@ -184,20 +156,13 @@ impl<'a> SearchService<'a> {
         end_date: NaiveDate,
         days: Option<i64>,
     ) -> Result<UserHistoryResponse, SearchError> {
-        let target_meta: Option<(Option<Uuid>, Option<Uuid>)> =
-            daylog_db::search::query_as(daylog_db::search::SQL_SEARCH_07)
-                .bind(target_user_id)
-                .fetch_optional(self.pool)
-                .await?;
+        let repo = self.repo();
+        let target_meta = repo.user_org_units(target_user_id).await?;
         let Some((branch_id, dept_id)) = target_meta else {
             return Err(SearchError::NotFound);
         };
 
-        let target_teams: Vec<Uuid> =
-            daylog_db::search::query_scalar(daylog_db::search::SQL_SEARCH_08)
-                .bind(target_user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let target_teams = repo.active_team_ids(target_user_id).await?;
 
         let subject = self.load_subject(actor_id).await?;
         let probe = DiaryResource {
@@ -217,46 +182,31 @@ impl<'a> SearchService<'a> {
         let start_date = window[0];
         let last_date = window[window.len() - 1];
 
-        let diary_rows =
-            daylog_db::search::query_as::<_, DiaryDayRow>(daylog_db::search::SQL_SEARCH_09)
-                .bind(target_user_id)
-                .bind(start_date)
-                .bind(last_date)
-                .fetch_all(self.pool)
-                .await?;
+        let diary_rows = repo
+            .diary_days(target_user_id, start_date, last_date)
+            .await?;
         let mut diary_map: HashMap<NaiveDate, DiaryDayRow> = HashMap::new();
         for d in diary_rows {
             diary_map.insert(d.entry_date, d);
         }
 
-        let leave_rows =
-            daylog_db::search::query_as::<_, LeaveDayRow>(daylog_db::search::SQL_SEARCH_10)
-                .bind(target_user_id)
-                .bind(start_date)
-                .bind(last_date)
-                .fetch_all(self.pool)
-                .await?;
+        let leave_rows = repo
+            .approved_leave_days(target_user_id, start_date, last_date)
+            .await?;
         let mut leave_map: HashMap<NaiveDate, String> = HashMap::new();
         for l in leave_rows {
             leave_map.insert(l.leave_date, l.leave_type);
         }
 
-        let holidays: HashSet<NaiveDate> =
-            daylog_db::search::query_scalar(daylog_db::search::SQL_SEARCH_11)
-                .bind(start_date)
-                .bind(last_date)
-                .fetch_all(self.pool)
-                .await?
-                .into_iter()
-                .collect();
+        let holidays: HashSet<NaiveDate> = repo
+            .holidays(start_date, last_date)
+            .await?
+            .into_iter()
+            .collect();
 
-        let act_rows =
-            daylog_db::search::query_as::<_, ActivityDayCountRow>(daylog_db::search::SQL_SEARCH_12)
-                .bind(target_user_id)
-                .bind(start_date)
-                .bind(last_date)
-                .fetch_all(self.pool)
-                .await?;
+        let act_rows = repo
+            .activity_day_counts(target_user_id, start_date, last_date)
+            .await?;
         let mut act_map: HashMap<NaiveDate, i64> = HashMap::new();
         for a in act_rows {
             act_map.insert(a.activity_date, a.cnt);

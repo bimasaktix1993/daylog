@@ -6,9 +6,10 @@ use axum::{
     Json, Router,
 };
 use chrono::{Duration, Utc};
+use daylog_db::users::{NewStandaloneInvitation, UsersRepository};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -95,11 +96,13 @@ impl StandaloneAuthService {
         Self { pool }
     }
 
+    fn users_repo(&self) -> UsersRepository {
+        UsersRepository::new(self.pool.clone())
+    }
+
     /// Switches installation to Mode 3 (`standalone`) with default `google_signup_policy = invitation_only`.
     pub async fn enable_standalone_mode(&self) -> Result<(), StandaloneAuthError> {
-        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_01)
-            .execute(&self.pool)
-            .await?;
+        self.users_repo().enable_standalone_mode().await?;
         Ok(())
     }
 
@@ -120,11 +123,9 @@ impl StandaloneAuthService {
                 "unit name is required".to_string(),
             ));
         }
-        let id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_02)
-            .bind(unit_type)
-            .bind(name.trim())
-            .bind(parent_unit_id)
-            .fetch_one(&self.pool)
+        let id = self
+            .users_repo()
+            .create_org_unit(unit_type, name.trim(), parent_unit_id)
             .await?;
         Ok(id)
     }
@@ -157,17 +158,19 @@ impl StandaloneAuthService {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + Duration::days(7);
 
-        let id: Uuid = daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_03)
-            .bind(&normalized_email)
-            .bind(full_name.trim())
-            .bind(role_code.trim())
-            .bind(branch_id)
-            .bind(department_id)
-            .bind(supervisor_id)
-            .bind(invited_by)
-            .bind(&token_hash)
-            .bind(expires_at)
-            .fetch_one(&self.pool)
+        let id = self
+            .users_repo()
+            .create_standalone_invitation(NewStandaloneInvitation {
+                email: &normalized_email,
+                full_name: full_name.trim(),
+                role_code: role_code.trim(),
+                branch_id,
+                department_id,
+                supervisor_id,
+                invited_by,
+                token_hash: &token_hash,
+                expires_at,
+            })
             .await?;
 
         Ok((id, raw_token))
@@ -183,82 +186,57 @@ impl StandaloneAuthService {
     ) -> Result<Uuid, StandaloneAuthError> {
         let normalized_email = email.trim().to_lowercase();
 
-        let settings = daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_04)
-            .fetch_one(&self.pool)
-            .await?;
+        let settings = self.users_repo().identity_signup_settings().await?;
 
-        let mode = IdentityMode::from_db(&settings.get::<String, _>("identity_mode"));
-        let policy = GoogleSignupPolicy::from_db(
-            settings
-                .get::<Option<String>, _>("google_signup_policy")
-                .as_deref(),
-        );
+        let mode = IdentityMode::from_db(&settings.identity_mode);
+        let policy = GoogleSignupPolicy::from_db(settings.google_signup_policy.as_deref());
 
         let mut tx = self.pool.begin().await?;
 
         if let Some(existing_user_id) =
-            daylog_db::users::query_scalar::<_, Uuid>(daylog_db::users::SQL_STANDALONE_AUTH_05)
-                .bind(&normalized_email)
-                .fetch_optional(&mut *tx)
-                .await?
+            UsersRepository::find_active_user_id_by_email(&mut *tx, &normalized_email).await?
         {
-            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_06)
-                .bind(existing_user_id)
-                .bind(google_sub)
-                .execute(&mut *tx)
+            UsersRepository::link_google_identity_if_absent(&mut *tx, existing_user_id, google_sub)
                 .await?;
             tx.commit().await?;
             return Ok(existing_user_id);
         }
 
-        let invitation = daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_07)
-            .bind(&normalized_email)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let invitation =
+            UsersRepository::pending_invitation_by_email(&mut *tx, &normalized_email).await?;
 
         evaluate_google_signin_policy(mode, policy, invitation.is_some())?;
 
         let (inv_id, full_name, branch_id, dept_id, supervisor_id) = match invitation {
-            Some(row) => (
-                Some(row.get::<Uuid, _>("id")),
-                row.get::<String, _>("full_name"),
-                row.get::<Option<Uuid>, _>("branch_id"),
-                row.get::<Option<Uuid>, _>("department_id"),
-                row.get::<Option<Uuid>, _>("supervisor_id"),
+            Some(inv) => (
+                Some(inv.id),
+                inv.full_name,
+                inv.branch_id,
+                inv.department_id,
+                inv.supervisor_id,
             ),
             None => (None, display_name.trim().to_string(), None, None, None),
         };
 
         let generated_nik = format!("STD-{}", &Uuid::new_v4().simple().to_string()[..8]);
-        let user_id: Uuid =
-            daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_08)
-                .bind(generated_nik)
-                .bind(&normalized_email)
-                .bind(full_name)
-                .bind(branch_id)
-                .bind(dept_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let user_id = UsersRepository::insert_standalone_user(
+            &mut *tx,
+            &generated_nik,
+            &normalized_email,
+            &full_name,
+            branch_id,
+            dept_id,
+        )
+        .await?;
 
-        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_09)
-            .bind(user_id)
-            .bind(google_sub)
-            .execute(&mut *tx)
-            .await?;
+        UsersRepository::insert_google_identity(&mut *tx, user_id, google_sub).await?;
 
         if let Some(manager_id) = supervisor_id {
-            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_10)
-                .bind(user_id)
-                .bind(manager_id)
-                .execute(&mut *tx)
-                .await?;
+            UsersRepository::insert_direct_report_override(&mut *tx, user_id, manager_id).await?;
         }
 
         if let Some(invitation_id) = inv_id {
-            daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_11)
-                .bind(invitation_id)
-                .execute(&mut *tx)
-                .await?;
+            UsersRepository::mark_invitation_accepted(&mut *tx, invitation_id).await?;
         }
 
         tx.commit().await?;
@@ -270,11 +248,10 @@ impl StandaloneAuthService {
         &self,
         email: &str,
     ) -> Result<Option<String>, StandaloneAuthError> {
-        let user_id: Option<Uuid> =
-            daylog_db::users::query_scalar(daylog_db::users::SQL_STANDALONE_AUTH_12)
-                .bind(email.trim().to_lowercase())
-                .fetch_optional(&self.pool)
-                .await?;
+        let user_id = self
+            .users_repo()
+            .active_user_id_by_email(&email.trim().to_lowercase())
+            .await?;
 
         let Some(uid) = user_id else {
             return Ok(None);
@@ -284,11 +261,8 @@ impl StandaloneAuthService {
         let token_hash = sha256_hex(&raw_token);
         let expires_at = Utc::now() + Duration::hours(1);
 
-        daylog_db::users::query(daylog_db::users::SQL_STANDALONE_AUTH_13)
-            .bind(uid)
-            .bind(token_hash)
-            .bind(expires_at)
-            .execute(&self.pool)
+        self.users_repo()
+            .insert_recovery_token(uid, &token_hash, expires_at)
             .await?;
 
         Ok(Some(raw_token))

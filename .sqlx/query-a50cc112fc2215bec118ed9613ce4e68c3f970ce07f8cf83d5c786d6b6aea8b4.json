@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO standalone_invitations (\n                email, full_name, role_code, branch_id, department_id,\n                supervisor_id, invited_by, token_hash, status, expires_at\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a50cc112fc2215bec118ed9613ce4e68c3f970ce07f8cf83d5c786d6b6aea8b4"
+}

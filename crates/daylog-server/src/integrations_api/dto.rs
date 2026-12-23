@@ -1,10 +1,9 @@
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use sha2::{Digest, Sha256};
-use sqlx::FromRow;
 use thiserror::Error;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -41,16 +40,7 @@ impl IntoResponse for IntegrationApiError {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct IntegrationSource {
-    pub id: Uuid,
-    pub slug: String,
-    pub name: String,
-    pub auth_type: String,
-    pub status: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
+pub use daylog_db::integrations::{ActivityItem, IntegrationEvent, IntegrationSource};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct EmployeeRef {
@@ -142,48 +132,6 @@ pub struct ApiErrorDetail {
     pub code: String,
     pub message: String,
     pub request_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct ActivityItem {
-    pub id: Uuid,
-    pub integration_source_id: Uuid,
-    pub external_id: String,
-    pub user_id: Option<Uuid>,
-    pub team_id: Option<Uuid>,
-    pub branch_id: Option<Uuid>,
-    pub activity_type: String,
-    pub title: String,
-    pub description: Option<String>,
-    pub activity_date: NaiveDate,
-    pub activity_timestamp: DateTime<Utc>,
-    pub received_timestamp: DateTime<Utc>,
-    pub source_url: Option<String>,
-    pub status: String,
-    pub is_hidden_by_user: bool,
-    pub user_note: Option<String>,
-    pub is_late: bool,
-    pub is_deleted: bool,
-    pub source_updated_at: DateTime<Utc>,
-    pub metadata: JsonValue,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct IntegrationEvent {
-    pub id: Uuid,
-    pub batch_id: String,
-    pub integration_source_id: Uuid,
-    pub idempotency_key: Option<String>,
-    pub external_id: Option<String>,
-    pub event_type: String,
-    pub payload: JsonValue,
-    pub payload_status: String,
-    pub error_message: Option<String>,
-    pub retry_count: i32,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
 }
 
 pub(super) fn sha256_hex(input: &str) -> String {

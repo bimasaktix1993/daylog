@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO user_identities (user_id, provider, provider_subject, is_active)\n            VALUES ($1, 'nusawork', $2, TRUE)\n            ON CONFLICT (provider, provider_subject) DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61b6c4559f3c3d2fc2109cd104e55a75938cfcce045b98d7ed6769c4b62c605c"
+}

@@ -15,16 +15,17 @@ impl<'a> CollaborationService<'a> {
         }
     }
 
+    pub(super) fn repo(&self) -> CollaborationRepository {
+        CollaborationRepository::new(self.pool.clone())
+    }
+
     // -------------------------------------------------------------------------
     // RBAC Helpers (backed by daylog-core::rbac)
     // -------------------------------------------------------------------------
 
     pub(super) async fn load_subject(&self, user_id: Uuid) -> Result<Subject, CollaborationError> {
-        let user_status: Option<String> =
-            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_01)
-                .bind(user_id)
-                .fetch_optional(self.pool)
-                .await?;
+        let repo = self.repo();
+        let user_status = repo.user_status(user_id).await?;
         let Some(status_str) = user_status else {
             return Err(CollaborationError::NotFound);
         };
@@ -34,11 +35,7 @@ impl<'a> CollaborationService<'a> {
             UserStatus::Inactive
         };
 
-        let role_rows: Vec<(String, String, Option<Uuid>)> =
-            daylog_db::collaboration::query_as(daylog_db::collaboration::SQL_COLLABORATION_02)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let role_rows = repo.active_roles(user_id).await?;
 
         let mut roles = Vec::with_capacity(role_rows.len());
         for (role_code, scope_type, scope_target_id) in role_rows {
@@ -50,26 +47,10 @@ impl<'a> CollaborationService<'a> {
             }
         }
 
-        let team_ids: Vec<Uuid> =
-            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_03)
-                .bind(user_id)
-                .fetch_all(self.pool)
-                .await?;
+        let team_ids = repo.active_team_ids(user_id).await?;
         let active_team_ids: HashSet<Uuid> = team_ids.into_iter().collect();
 
-        #[derive(FromRow)]
-        struct ReportingEdgeRow {
-            employee_id: Uuid,
-            manager_id: Uuid,
-            effective_from: DateTime<Utc>,
-            effective_to: Option<DateTime<Utc>>,
-        }
-
-        let edge_rows = daylog_db::collaboration::query_as::<_, ReportingEdgeRow>(
-            daylog_db::collaboration::SQL_COLLABORATION_04,
-        )
-        .fetch_all(self.pool)
-        .await?;
+        let edge_rows = repo.reporting_edges().await?;
         let edges: Vec<ReportingEdge> = edge_rows
             .into_iter()
             .map(|r| ReportingEdge {
@@ -95,13 +76,14 @@ impl<'a> CollaborationService<'a> {
         &self,
         diary_entry_id: Uuid,
     ) -> Result<DiaryResource, CollaborationError> {
-        let entry_row: Option<(Uuid, String, Option<Uuid>, Option<Uuid>)> =
-            daylog_db::collaboration::query_as(daylog_db::collaboration::SQL_COLLABORATION_05)
-                .bind(diary_entry_id)
-                .fetch_optional(self.pool)
-                .await?;
-
-        let Some((owner_id, status_str, owner_branch_id, owner_dept_id)) = entry_row else {
+        let repo = self.repo();
+        let Some(DiaryAccessRow {
+            user_id: owner_id,
+            status: status_str,
+            primary_branch_id: owner_branch_id,
+            primary_dept_id: owner_dept_id,
+        }) = repo.diary_access(diary_entry_id).await?
+        else {
             return Err(CollaborationError::NotFound);
         };
 
@@ -112,11 +94,7 @@ impl<'a> CollaborationService<'a> {
             _ => DiaryStatus::Locked,
         };
 
-        let owner_teams: Vec<Uuid> =
-            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_06)
-                .bind(owner_id)
-                .fetch_all(self.pool)
-                .await?;
+        let owner_teams = repo.active_team_ids(owner_id).await?;
 
         Ok(DiaryResource {
             owner_id,
@@ -186,21 +164,17 @@ impl<'a> CollaborationService<'a> {
 
         let mut tx = self.pool.begin().await?;
         if input.is_default {
-            daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_07)
-                .bind(input.org_unit_id)
-                .execute(&mut *tx)
-                .await?;
+            CollaborationRepository::clear_default_templates(&mut tx, input.org_unit_id).await?;
         }
 
-        let created = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
-            daylog_db::collaboration::SQL_COLLABORATION_08,
+        let created = CollaborationRepository::insert_template(
+            &mut tx,
+            input.org_unit_id,
+            name,
+            input.schema_json,
+            input.is_default,
+            input.created_by,
         )
-        .bind(input.org_unit_id)
-        .bind(name)
-        .bind(input.schema_json)
-        .bind(input.is_default)
-        .bind(input.created_by)
-        .fetch_one(&mut *tx)
         .await?;
 
         tx.commit().await?;
@@ -211,13 +185,7 @@ impl<'a> CollaborationService<'a> {
         &self,
         org_unit_id: Uuid,
     ) -> Result<Vec<DiaryTemplate>, CollaborationError> {
-        let rows = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
-            daylog_db::collaboration::SQL_COLLABORATION_09,
-        )
-        .bind(org_unit_id)
-        .fetch_all(self.pool)
-        .await?;
-        Ok(rows)
+        Ok(self.repo().list_active_templates(org_unit_id).await?)
     }
 
     pub async fn update_template(
@@ -226,13 +194,9 @@ impl<'a> CollaborationService<'a> {
         input: UpdateDiaryTemplate,
     ) -> Result<DiaryTemplate, CollaborationError> {
         let mut tx = self.pool.begin().await?;
-        let existing = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
-            daylog_db::collaboration::SQL_COLLABORATION_10,
-        )
-        .bind(template_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(CollaborationError::NotFound)?;
+        let existing = CollaborationRepository::find_active_template(&mut tx, template_id)
+            .await?
+            .ok_or(CollaborationError::NotFound)?;
 
         let new_name = match input.name {
             Some(n) => {
@@ -250,21 +214,21 @@ impl<'a> CollaborationService<'a> {
         let new_default = input.is_default.unwrap_or(existing.is_default);
 
         if new_default && !existing.is_default {
-            daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_11)
-                .bind(existing.org_unit_id)
-                .bind(template_id)
-                .execute(&mut *tx)
-                .await?;
+            CollaborationRepository::clear_other_default_templates(
+                &mut tx,
+                existing.org_unit_id,
+                template_id,
+            )
+            .await?;
         }
 
-        let updated = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
-            daylog_db::collaboration::SQL_COLLABORATION_12,
+        let updated = CollaborationRepository::update_template(
+            &mut tx,
+            template_id,
+            &new_name,
+            new_schema,
+            new_default,
         )
-        .bind(template_id)
-        .bind(new_name)
-        .bind(new_schema)
-        .bind(new_default)
-        .fetch_one(&mut *tx)
         .await?;
 
         tx.commit().await?;
@@ -272,12 +236,9 @@ impl<'a> CollaborationService<'a> {
     }
 
     pub async fn delete_template(&self, template_id: Uuid) -> Result<(), CollaborationError> {
-        let res = daylog_db::collaboration::query(daylog_db::collaboration::SQL_COLLABORATION_13)
-            .bind(template_id)
-            .execute(self.pool)
-            .await?;
+        let rows_affected = self.repo().deactivate_template(template_id).await?;
 
-        if res.rows_affected() == 0 {
+        if rows_affected == 0 {
             return Err(CollaborationError::NotFound);
         }
         Ok(())
@@ -289,23 +250,14 @@ impl<'a> CollaborationService<'a> {
         &self,
         user_id: Uuid,
     ) -> Result<Option<DiaryTemplate>, CollaborationError> {
-        let dept_id: Option<Uuid> =
-            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_14)
-                .bind(user_id)
-                .fetch_optional(self.pool)
-                .await?
-                .flatten();
+        let repo = self.repo();
+        let dept_id = repo.user_primary_dept_id(user_id).await?;
 
         let Some(org_unit_id) = dept_id else {
             return Ok(None);
         };
 
-        let tpl = daylog_db::collaboration::query_as::<_, DiaryTemplate>(
-            daylog_db::collaboration::SQL_COLLABORATION_15,
-        )
-        .bind(org_unit_id)
-        .fetch_optional(self.pool)
-        .await?;
+        let tpl = repo.default_template_for_org_unit(org_unit_id).await?;
 
         Ok(tpl)
     }
@@ -333,11 +285,8 @@ impl<'a> CollaborationService<'a> {
         }
         validate_attachment_type(file_name, mime_type)?;
 
-        let existing_total: i64 =
-            daylog_db::collaboration::query_scalar(daylog_db::collaboration::SQL_COLLABORATION_16)
-                .bind(diary_entry_id)
-                .fetch_one(self.pool)
-                .await?;
+        let repo = self.repo();
+        let existing_total = repo.attachment_total_bytes(diary_entry_id).await?;
 
         let size_bytes = content.len() as i64;
         if existing_total + size_bytes > MAX_ENTRY_ATTACHMENTS_BYTES {
@@ -353,18 +302,18 @@ impl<'a> CollaborationService<'a> {
             .put(&object_path, PutPayload::from_bytes(content))
             .await?;
 
-        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
-            daylog_db::collaboration::SQL_COLLABORATION_17,
-        )
-        .bind(attachment_id)
-        .bind(diary_entry_id)
-        .bind(actor_id)
-        .bind(safe_name)
-        .bind(file_key)
-        .bind(mime_type.trim().to_ascii_lowercase())
-        .bind(size_bytes)
-        .fetch_one(self.pool)
-        .await?;
+        let normalized_mime = mime_type.trim().to_ascii_lowercase();
+        let attachment = repo
+            .insert_attachment(NewAttachment {
+                id: attachment_id,
+                diary_entry_id,
+                uploaded_by: actor_id,
+                file_name: &safe_name,
+                file_key: &file_key,
+                mime_type: &normalized_mime,
+                size_bytes,
+            })
+            .await?;
 
         Ok(attachment)
     }
@@ -375,13 +324,11 @@ impl<'a> CollaborationService<'a> {
         attachment_id: Uuid,
         ttl_seconds: Option<i64>,
     ) -> Result<SignedAttachmentUrl, CollaborationError> {
-        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
-            daylog_db::collaboration::SQL_COLLABORATION_18,
-        )
-        .bind(attachment_id)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(CollaborationError::NotFound)?;
+        let attachment = self
+            .repo()
+            .attachment_by_id(attachment_id)
+            .await?
+            .ok_or(CollaborationError::NotFound)?;
 
         self.authorize_diary(actor_id, attachment.diary_entry_id, Operation::ReadDiary)
             .await?;
@@ -418,13 +365,11 @@ impl<'a> CollaborationService<'a> {
             return Err(CollaborationError::InvalidOrExpiredSignedUrl);
         }
 
-        let attachment = daylog_db::collaboration::query_as::<_, Attachment>(
-            daylog_db::collaboration::SQL_COLLABORATION_19,
-        )
-        .bind(attachment_id)
-        .fetch_optional(self.pool)
-        .await?
-        .ok_or(CollaborationError::NotFound)?;
+        let attachment = self
+            .repo()
+            .attachment_by_id(attachment_id)
+            .await?
+            .ok_or(CollaborationError::NotFound)?;
 
         // Re-verify RBAC at download time in case permissions changed since URL issuance
         self.authorize_diary(actor_id, attachment.diary_entry_id, Operation::ReadDiary)

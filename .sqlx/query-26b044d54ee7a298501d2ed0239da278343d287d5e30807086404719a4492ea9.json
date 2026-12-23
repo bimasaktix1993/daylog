@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO integration_events\n                (batch_id, integration_source_id, external_id, event_type, payload, payload_status, error_message)\n            VALUES ($1, $2, $3, 'activity_upsert', $4, 'queued_for_mapping', 'Employee mapping not found or inactive')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "26b044d54ee7a298501d2ed0239da278343d287d5e30807086404719a4492ea9"
+}

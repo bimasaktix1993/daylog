@@ -1,4 +1,27 @@
 use super::*;
+use daylog_db::notifications::{
+    DailyReminderInsert, EntryNotificationInsert, EntryReminderInsert,
+    NotificationPreferencesInput, NotificationRow, NotificationsRepository,
+};
+
+impl From<NotificationRow> for NotificationRecord {
+    fn from(r: NotificationRow) -> Self {
+        Self {
+            id: r.id,
+            user_id: r.user_id,
+            notification_type: r.notification_type,
+            title: r.title,
+            body: r.body,
+            reference_type: r.reference_type,
+            reference_id: r.reference_id,
+            channel: r.channel,
+            email_status: r.email_status,
+            is_read: r.is_read,
+            read_at: r.read_at,
+            created_at: r.created_at,
+        }
+    }
+}
 
 pub struct NotificationService {
     pub(super) pool: PgPool,
@@ -19,40 +42,22 @@ impl NotificationService {
         Self { pool, email_sender }
     }
 
+    fn repo(&self) -> NotificationsRepository {
+        NotificationsRepository::new(self.pool.clone())
+    }
+
     pub async fn list_notifications(
         &self,
         user_id: Uuid,
         unread_only: bool,
     ) -> Result<Vec<NotificationRecord>, NotificationError> {
         let rows = if unread_only {
-            daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_01)
-                .bind(user_id)
-                .fetch_all(&self.pool)
-                .await?
+            self.repo().list_unread(user_id).await?
         } else {
-            daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_02)
-                .bind(user_id)
-                .fetch_all(&self.pool)
-                .await?
+            self.repo().list_recent(user_id).await?
         };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| NotificationRecord {
-                id: r.get("id"),
-                user_id: r.get("user_id"),
-                notification_type: r.get("notification_type"),
-                title: r.get("title"),
-                body: r.get("body"),
-                reference_type: r.get("reference_type"),
-                reference_id: r.get("reference_id"),
-                channel: r.get("channel"),
-                email_status: r.get("email_status"),
-                is_read: r.get("is_read"),
-                read_at: r.get("read_at"),
-                created_at: r.get("created_at"),
-            })
-            .collect())
+        Ok(rows.into_iter().map(NotificationRecord::from).collect())
     }
 
     pub async fn mark_as_read(
@@ -60,13 +65,7 @@ impl NotificationService {
         user_id: Uuid,
         notification_id: Uuid,
     ) -> Result<(), NotificationError> {
-        let affected =
-            daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_03)
-                .bind(notification_id)
-                .bind(user_id)
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
+        let affected = self.repo().mark_read(notification_id, user_id).await?;
 
         if affected == 0 {
             return Err(NotificationError::NotFound);
@@ -94,16 +93,19 @@ impl NotificationService {
             .parse::<Tz>()
             .map_err(|_| NotificationError::InvalidInput("invalid IANA timezone".to_string()))?;
 
-        daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_04)
-            .bind(user_id)
-            .bind(prefs.daily_reminder_enabled)
-            .bind(prefs.draft_reminder_enabled)
-            .bind(prefs.comment_mention_enabled)
-            .bind(prefs.email_enabled)
-            .bind(prefs.work_start_hour)
-            .bind(prefs.work_end_hour)
-            .bind(&prefs.timezone)
-            .execute(&self.pool)
+        self.repo()
+            .upsert_preferences(
+                user_id,
+                &NotificationPreferencesInput {
+                    daily_reminder_enabled: prefs.daily_reminder_enabled,
+                    draft_reminder_enabled: prefs.draft_reminder_enabled,
+                    comment_mention_enabled: prefs.comment_mention_enabled,
+                    email_enabled: prefs.email_enabled,
+                    work_start_hour: prefs.work_start_hour,
+                    work_end_hour: prefs.work_end_hour,
+                    timezone: &prefs.timezone,
+                },
+            )
             .await?;
 
         Ok(prefs.clone())
@@ -127,34 +129,24 @@ impl NotificationService {
             skipped_duplicate: 0,
         };
 
-        let cal = daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_05)
-            .bind(target_date)
-            .fetch_optional(&self.pool)
-            .await?;
+        let cal = self.repo().work_calendar_day(target_date).await?;
         let is_weekend = matches!(target_date.weekday(), Weekday::Sat | Weekday::Sun);
         let (is_holiday, is_unscheduled) = match cal {
-            Some(row) => (
-                row.get::<bool, _>("is_holiday"),
-                !row.get::<bool, _>("is_workday"),
-            ),
+            Some(day) => (day.is_holiday, !day.is_workday),
             None => (false, is_weekend),
         };
 
-        let users = daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_06)
-            .bind(target_date)
-            .fetch_all(&self.pool)
-            .await?;
+        let users = self.repo().reminder_candidates(target_date).await?;
 
         for row in users {
-            let user_id: Uuid = row.get("id");
-            let diary_status_str: Option<String> = row.get("diary_status");
-            let diary_status = diary_status_str.as_deref().and_then(DiaryStatus::from_db);
-            let is_on_leave: bool = row.get("is_on_leave");
-            let daily_reminder_enabled: bool = row.get("daily_reminder_enabled");
-            let email_enabled: bool = row.get("email_enabled");
-            let work_start_hour: i16 = row.get("work_start_hour");
-            let work_end_hour: i16 = row.get("work_end_hour");
-            let tz_name: String = row.get("timezone");
+            let user_id: Uuid = row.id;
+            let diary_status = row.diary_status.as_deref().and_then(DiaryStatus::from_db);
+            let is_on_leave = row.is_on_leave;
+            let daily_reminder_enabled = row.daily_reminder_enabled;
+            let email_enabled = row.email_enabled;
+            let work_start_hour: i16 = row.work_start_hour;
+            let work_end_hour: i16 = row.work_end_hour;
+            let tz_name: String = row.timezone;
             let tz: Tz = tz_name.parse().unwrap_or(chrono_tz::Asia::Jakarta);
             let local_hour = now_utc.with_timezone(&tz).hour() as u8;
 
@@ -192,18 +184,20 @@ impl NotificationService {
 
             let dedupe_key = format!("daily_reminder:{user_id}:{target_date}");
             let email_status = if email_enabled { "pending" } else { "skipped" };
-            let inserted =
-                daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_07)
-                    .bind(user_id)
-                    .bind(format!("Pengingat Diary {target_date}"))
-                    .bind(format!(
+            let title = format!("Pengingat Diary {target_date}");
+            let body = format!(
                 "Jangan lupa lengkapi dan publikasikan Daylog Anda untuk tanggal {target_date}."
-            ))
-                    .bind(email_status)
-                    .bind(dedupe_key)
-                    .execute(&self.pool)
-                    .await?
-                    .rows_affected();
+            );
+            let inserted = self
+                .repo()
+                .insert_daily_reminder(&DailyReminderInsert {
+                    user_id,
+                    title: &title,
+                    body: &body,
+                    email_status,
+                    dedupe_key: &dedupe_key,
+                })
+                .await?;
 
             if inserted == 1 {
                 report.queued_count += 1;
@@ -226,16 +220,13 @@ impl NotificationService {
                 "notification_type must be draft_reminder or lock_deadline_h1".to_string(),
             ));
         }
-        let rows = daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_08)
-            .bind(target_date)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = self.repo().draft_reminder_targets(target_date).await?;
 
         let mut queued = 0usize;
         for row in rows {
-            let entry_id: Uuid = row.get("entry_id");
-            let user_id: Uuid = row.get("user_id");
-            let email_enabled: bool = row.get("email_enabled");
+            let entry_id: Uuid = row.entry_id;
+            let user_id: Uuid = row.user_id;
+            let email_enabled = row.email_enabled;
             let dedupe_key = format!("{notification_type}:{user_id}:{target_date}");
             let (title, body) = if notification_type == "lock_deadline_h1" {
                 (
@@ -251,18 +242,18 @@ impl NotificationService {
                 )
             };
             let email_status = if email_enabled { "pending" } else { "skipped" };
-            let affected =
-                daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_09)
-                    .bind(user_id)
-                    .bind(notification_type)
-                    .bind(title)
-                    .bind(body)
-                    .bind(entry_id)
-                    .bind(email_status)
-                    .bind(dedupe_key)
-                    .execute(&self.pool)
-                    .await?
-                    .rows_affected();
+            let affected = self
+                .repo()
+                .insert_entry_reminder(&EntryReminderInsert {
+                    user_id,
+                    notification_type,
+                    title: &title,
+                    body: &body,
+                    diary_entry_id: entry_id,
+                    email_status,
+                    dedupe_key: &dedupe_key,
+                })
+                .await?;
             queued += affected as usize;
         }
         Ok(queued)
@@ -282,16 +273,13 @@ impl NotificationService {
             ));
         }
 
-        let prefs = daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_10)
-            .bind(recipient_id)
-            .fetch_optional(&self.pool)
+        let prefs = self
+            .repo()
+            .comment_mention_preferences(recipient_id)
             .await?;
 
         let (enabled, email_enabled) = match prefs {
-            Some(row) => (
-                row.get::<bool, _>("comment_mention_enabled"),
-                row.get::<bool, _>("email_enabled"),
-            ),
+            Some(p) => (p.comment_mention_enabled, p.email_enabled),
             None => (true, true),
         };
         if !enabled {
@@ -299,16 +287,17 @@ impl NotificationService {
         }
 
         let email_status = if email_enabled { "pending" } else { "skipped" };
-        let id: Uuid =
-            daylog_db::notifications::query_scalar(daylog_db::notifications::SQL_NOTIFICATIONS_11)
-                .bind(recipient_id)
-                .bind(notification_type)
-                .bind(title)
-                .bind(body)
-                .bind(diary_entry_id)
-                .bind(email_status)
-                .fetch_one(&self.pool)
-                .await?;
+        let id: Uuid = self
+            .repo()
+            .insert_entry_notification(&EntryNotificationInsert {
+                user_id: recipient_id,
+                notification_type,
+                title,
+                body,
+                diary_entry_id,
+                email_status,
+            })
+            .await?;
 
         Ok(Some(id))
     }
@@ -318,19 +307,17 @@ impl NotificationService {
         source_name: &str,
         error_summary: &str,
     ) -> Result<usize, NotificationError> {
-        let admin_ids: Vec<Uuid> =
-            daylog_db::notifications::query_scalar(daylog_db::notifications::SQL_NOTIFICATIONS_12)
-                .fetch_all(&self.pool)
-                .await?;
+        let repo = self.repo();
+        let admin_ids: Vec<Uuid> = repo.active_admin_ids().await?;
 
         let mut count = 0usize;
         for admin_id in admin_ids {
-            daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_13)
-                .bind(admin_id)
-                .bind(format!("Alert Integrasi Gagal: {source_name}"))
-                .bind(error_summary)
-                .execute(&self.pool)
-                .await?;
+            repo.insert_integration_failure(
+                admin_id,
+                &format!("Alert Integrasi Gagal: {source_name}"),
+                error_summary,
+            )
+            .await?;
             count += 1;
         }
         Ok(count)
@@ -347,36 +334,27 @@ impl NotificationService {
             });
         };
 
-        let rows = daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_14)
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await?;
+        let repo = self.repo();
+        let rows = repo.pending_emails(limit).await?;
 
         let mut sent_count = 0usize;
         let mut failed_count = 0usize;
 
         for row in rows {
-            let id: Uuid = row.get("id");
+            let id: Uuid = row.id;
             let email = OutboundEmail {
-                to: row.get("email"),
-                subject: row.get("title"),
-                body: row.get("body"),
+                to: row.email,
+                subject: row.title,
+                body: row.body,
             };
 
             match sender.send(email).await {
                 Ok(()) => {
-                    daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_15)
-                        .bind(id)
-                        .execute(&self.pool)
-                        .await?;
+                    repo.mark_email_sent(id).await?;
                     sent_count += 1;
                 }
                 Err(err) => {
-                    daylog_db::notifications::query(daylog_db::notifications::SQL_NOTIFICATIONS_16)
-                        .bind(id)
-                        .bind(err.to_string())
-                        .execute(&self.pool)
-                        .await?;
+                    repo.mark_email_failed(id, &err.to_string()).await?;
                     failed_count += 1;
                 }
             }

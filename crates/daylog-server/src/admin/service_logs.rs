@@ -8,20 +8,17 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<DiaryVersionLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_10)
-            .bind(limit.clamp(1, 200))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = self.repo().diary_version_logs(limit.clamp(1, 200)).await?;
 
         Ok(rows
             .into_iter()
             .map(|r| DiaryVersionLogDto {
-                id: r.get("id"),
-                diary_entry_id: r.get("diary_entry_id"),
-                version_number: r.get("version_number"),
-                edited_by: r.get("edited_by"),
-                edit_reason: r.get("edit_reason"),
-                created_at: r.get("created_at"),
+                id: r.id,
+                diary_entry_id: r.diary_entry_id,
+                version_number: r.version_number,
+                edited_by: r.edited_by,
+                edit_reason: r.edit_reason,
+                created_at: r.created_at,
             })
             .collect())
     }
@@ -34,23 +31,22 @@ impl AdminService {
     ) -> Result<Vec<AuditLogEntryDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
         let cats: Vec<String> = categories.iter().map(|s| (*s).to_string()).collect();
-        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_11)
-            .bind(&cats)
-            .bind(limit.clamp(1, 200))
-            .fetch_all(&self.pool)
+        let rows = self
+            .repo()
+            .audit_logs_by_categories(&cats, limit.clamp(1, 200))
             .await?;
 
         Ok(rows
             .into_iter()
             .map(|r| AuditLogEntryDto {
-                id: r.get("id"),
-                actor_user_id: r.get("actor_user_id"),
-                category: r.get("category"),
-                action: r.get("action"),
-                entity_type: r.get("entity_type"),
-                entity_id: r.get("entity_id"),
-                metadata: r.get("metadata"),
-                created_at: r.get("created_at"),
+                id: r.id,
+                actor_user_id: r.actor_user_id,
+                category: r.category,
+                action: r.action,
+                entity_type: r.entity_type,
+                entity_id: r.entity_id,
+                metadata: r.metadata,
+                created_at: r.created_at,
             })
             .collect())
     }
@@ -82,23 +78,23 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<IntegrationEventLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_12)
-            .bind(limit.clamp(1, 200))
-            .fetch_all(&self.pool)
+        let rows = self
+            .repo()
+            .integration_event_logs(limit.clamp(1, 200))
             .await?;
 
         Ok(rows
             .into_iter()
             .map(|r| IntegrationEventLogDto {
-                id: r.get("id"),
-                batch_id: r.get("batch_id"),
-                integration_source_id: r.get("integration_source_id"),
-                external_id: r.get("external_id"),
-                event_type: r.get("event_type"),
-                payload_status: r.get("payload_status"),
-                error_message: r.get("error_message"),
-                retry_count: r.get("retry_count"),
-                created_at: r.get("created_at"),
+                id: r.id,
+                batch_id: r.batch_id,
+                integration_source_id: r.integration_source_id,
+                external_id: r.external_id,
+                event_type: r.event_type,
+                payload_status: r.payload_status,
+                error_message: r.error_message,
+                retry_count: r.retry_count,
+                created_at: r.created_at,
             })
             .collect())
     }
@@ -120,24 +116,21 @@ impl AdminService {
         limit: i64,
     ) -> Result<Vec<AiUsageLogDto>, AdminError> {
         self.ensure_admin(actor_id).await?;
-        let rows = daylog_db::org::query(daylog_db::org::SQL_ADMIN_13)
-            .bind(limit.clamp(1, 200))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = self.repo().ai_usage_logs(limit.clamp(1, 200)).await?;
 
         Ok(rows
             .into_iter()
             .map(|r| AiUsageLogDto {
-                id: r.get("id"),
-                user_id: r.get("user_id"),
-                feature: r.get("feature"),
-                provider: r.get("provider"),
-                model: r.get("model"),
-                prompt_tokens: r.get("prompt_tokens"),
-                completion_tokens: r.get("completion_tokens"),
-                redaction_count: r.get("redaction_count"),
-                status: r.get("status"),
-                created_at: r.get("created_at"),
+                id: r.id,
+                user_id: r.user_id,
+                feature: r.feature,
+                provider: r.provider,
+                model: r.model,
+                prompt_tokens: r.prompt_tokens,
+                completion_tokens: r.completion_tokens,
+                redaction_count: r.redaction_count,
+                status: r.status,
+                created_at: r.created_at,
             })
             .collect())
     }
@@ -159,9 +152,9 @@ impl AdminService {
             ));
         }
 
-        let html: String = daylog_db::org::query_scalar(daylog_db::org::SQL_ADMIN_14)
-            .bind(diary_entry_id)
-            .fetch_optional(&self.pool)
+        let html = self
+            .repo()
+            .published_diary_content(diary_entry_id)
             .await?
             .ok_or_else(|| AdminError::NotFound("diary entry not found".to_string()))?;
 
