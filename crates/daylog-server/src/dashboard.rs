@@ -11,8 +11,9 @@ use chrono::{Datelike, NaiveDate, Weekday};
 use daylog_core::compliance::{
     calculate_compliance, ComplianceSummary, DayComplianceInput, DiaryStatus,
 };
+use daylog_db::org::OrgRepository;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -101,6 +102,10 @@ impl DashboardService {
         &self.pool
     }
 
+    fn repo(&self) -> OrgRepository {
+        OrgRepository::new(self.pool.clone())
+    }
+
     fn validate_range(from: NaiveDate, to: NaiveDate) -> Result<Vec<NaiveDate>, DashboardError> {
         if to < from {
             return Err(DashboardError::InvalidRange(
@@ -126,11 +131,7 @@ impl DashboardService {
     }
 
     async fn has_role(&self, user_id: Uuid, role_code: &str) -> Result<bool, DashboardError> {
-        let exists = daylog_db::org::query_scalar::<_, bool>(daylog_db::org::SQL_DASHBOARD_01)
-            .bind(user_id)
-            .bind(role_code)
-            .fetch_one(&self.pool)
-            .await?;
+        let exists = self.repo().has_active_role(user_id, role_code).await?;
         Ok(exists)
     }
 
@@ -141,63 +142,37 @@ impl DashboardService {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<DayComplianceInput>, DashboardError> {
-        let cal_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_02)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
+        let repo = self.repo();
+        let cal_rows = repo.calendar_flags(from, to).await?;
         let mut calendar: BTreeMap<NaiveDate, (bool, bool)> = BTreeMap::new();
         for r in cal_rows {
-            let d: NaiveDate = r.get("calendar_date");
-            calendar.insert(d, (r.get("is_holiday"), r.get("is_workday")));
+            calendar.insert(r.calendar_date, (r.is_holiday, r.is_workday));
         }
 
-        let leave_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_03)
-            .bind(user_id)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
-        let leave_dates: BTreeSet<NaiveDate> = leave_rows
+        let leave_dates: BTreeSet<NaiveDate> = repo
+            .approved_leave_dates(user_id, from, to)
+            .await?
             .into_iter()
-            .map(|r| r.get("leave_date"))
             .collect();
 
-        let diary_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_04)
-            .bind(user_id)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
+        let diary_rows = repo.diary_statuses(user_id, from, to).await?;
         let mut diaries: BTreeMap<NaiveDate, DiaryStatus> = BTreeMap::new();
         for r in diary_rows {
-            let d: NaiveDate = r.get("entry_date");
-            let s: String = r.get("status");
-            if let Some(status) = DiaryStatus::from_db(&s) {
-                diaries.insert(d, status);
+            if let Some(status) = DiaryStatus::from_db(&r.status) {
+                diaries.insert(r.entry_date, status);
             }
         }
 
-        let act_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_05)
-            .bind(user_id)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
-        let activity_dates: BTreeSet<NaiveDate> = act_rows
+        let activity_dates: BTreeSet<NaiveDate> = repo
+            .integration_activity_dates(user_id, from, to)
+            .await?
             .into_iter()
-            .map(|r| r.get("activity_date"))
             .collect();
 
-        let unknown_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_06)
-            .bind(user_id)
-            .bind(from)
-            .bind(to)
-            .fetch_all(&self.pool)
-            .await?;
-        let unknown_dates: BTreeSet<NaiveDate> = unknown_rows
+        let unknown_dates: BTreeSet<NaiveDate> = repo
+            .unknown_presence_dates(user_id, from, to)
+            .await?
             .into_iter()
-            .map(|r| r.get("presence_date"))
             .collect();
 
         let inputs = dates
@@ -267,10 +242,7 @@ impl DashboardService {
         let dates = Self::validate_range(from, to)?;
 
         // Scope strictly to active direct/dotted/delegated reports and shared active teams.
-        let member_rows = daylog_db::org::query(daylog_db::org::SQL_DASHBOARD_07)
-            .bind(manager_id)
-            .fetch_all(&self.pool)
-            .await?;
+        let member_rows = self.repo().manager_scope_members(manager_id).await?;
 
         let mut all_days = Vec::new();
         let mut members = Vec::with_capacity(member_rows.len());
@@ -278,8 +250,8 @@ impl DashboardService {
         let mut integration_only_day_count = 0usize;
 
         for row in member_rows {
-            let member_id: Uuid = row.get("id");
-            let full_name: String = row.get("full_name");
+            let member_id = row.id;
+            let full_name = row.full_name;
             let days = self.build_user_days(member_id, &dates, from, to).await?;
             let compliance = calculate_compliance(&days);
             open_draft_count += compliance.draft_days;
@@ -318,10 +290,8 @@ impl DashboardService {
         }
         let dates = Self::validate_range(from, to)?;
 
-        let active_user_ids: Vec<Uuid> =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_08)
-                .fetch_all(&self.pool)
-                .await?;
+        let repo = self.repo();
+        let active_user_ids: Vec<Uuid> = repo.active_user_ids().await?;
         let active_users_count = active_user_ids.len() as i64;
 
         let mut all_days = Vec::new();
@@ -331,39 +301,18 @@ impl DashboardService {
         }
         let aggregate_compliance = calculate_compliance(&all_days);
 
-        let published_or_locked_entries_count: i64 =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_09)
-                .bind(from)
-                .bind(to)
-                .fetch_one(&self.pool)
-                .await?;
+        let published_or_locked_entries_count =
+            repo.count_published_or_locked_entries(from, to).await?;
 
-        let draft_entries_count: i64 =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_10)
-                .bind(from)
-                .bind(to)
-                .fetch_one(&self.pool)
-                .await?;
+        let draft_entries_count = repo.count_draft_entries(from, to).await?;
 
-        let failed_events_count: i64 =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_11)
-                .fetch_one(&self.pool)
-                .await?;
+        let failed_events_count = repo.count_failed_integration_events().await?;
 
-        let queued_for_mapping_count: i64 =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_12)
-                .fetch_one(&self.pool)
-                .await?;
+        let queued_for_mapping_count = repo.count_queued_for_mapping_events().await?;
 
-        let latest_nusawork_sync_status: Option<String> =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_13)
-                .fetch_optional(&self.pool)
-                .await?;
+        let latest_nusawork_sync_status = repo.latest_nusawork_sync_status().await?;
 
-        let degraded_sync_runs_count: i64 =
-            daylog_db::org::query_scalar(daylog_db::org::SQL_DASHBOARD_14)
-                .fetch_one(&self.pool)
-                .await?;
+        let degraded_sync_runs_count = repo.count_degraded_sync_runs().await?;
 
         Ok(AdminDashboardResponse {
             from,

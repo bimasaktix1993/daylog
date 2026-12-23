@@ -1,4 +1,5 @@
 use super::*;
+use daylog_db::org::{OrgRepository, SyncRunRecord, SyncedUser};
 
 pub struct NusaworkSyncService<'a> {
     pub(super) pool: &'a PgPool,
@@ -13,17 +14,19 @@ impl<'a> NusaworkSyncService<'a> {
         }
     }
 
+    fn repo(&self) -> OrgRepository {
+        OrgRepository::new(self.pool.clone())
+    }
+
     pub(super) async fn upsert_unit(
         &self,
         unit_type: &str,
         external_id: &str,
         name: &str,
     ) -> Result<Uuid, OrgSyncError> {
-        let id: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_01)
-            .bind(external_id)
-            .bind(unit_type)
-            .bind(name)
-            .fetch_one(self.pool)
+        let id = self
+            .repo()
+            .upsert_unit(unit_type, external_id, name)
             .await?;
         Ok(id)
     }
@@ -38,15 +41,16 @@ impl<'a> NusaworkSyncService<'a> {
             SyncStatus::Degraded => "degraded",
             SyncStatus::Failed => "failed",
         };
-        daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_02)
-            .bind(trigger.as_str())
-            .bind(status_str)
-            .bind(report.employees_synced)
-            .bind(report.employees_deactivated)
-            .bind(report.leaves_synced)
-            .bind(report.presences_synced)
-            .bind(&report.error_summary)
-            .execute(self.pool)
+        self.repo()
+            .record_sync_run(&SyncRunRecord {
+                trigger_kind: trigger.as_str(),
+                status: status_str,
+                employees_synced: report.employees_synced,
+                employees_deactivated: report.employees_deactivated,
+                leaves_synced: report.leaves_synced,
+                presences_synced: report.presences_synced,
+                error_summary: report.error_summary.as_deref(),
+            })
             .await?;
         Ok(())
     }
@@ -79,10 +83,8 @@ impl<'a> NusaworkSyncService<'a> {
         let mut employees_deactivated = 0i32;
 
         // Preload existing nusawork external_id mappings so incremental syncs can resolve managers/leaves.
-        let existing_mappings: Vec<(String, Uuid)> =
-            daylog_db::org::query_as(daylog_db::org::SQL_ORG_SYNC_03)
-                .fetch_all(self.pool)
-                .await?;
+        let repo = self.repo();
+        let existing_mappings: Vec<(String, Uuid)> = repo.nusawork_identity_mappings().await?;
         for (ext_id, uid) in existing_mappings {
             ext_to_user_id.insert(ext_id, uid);
         }
@@ -106,37 +108,26 @@ impl<'a> NusaworkSyncService<'a> {
             };
             let tz = emp.timezone.as_deref().unwrap_or("Asia/Jakarta");
 
+            let email = emp.email.to_ascii_lowercase();
+            let synced_user = SyncedUser {
+                nik: &emp.nik,
+                email: &email,
+                full_name: &emp.full_name,
+                job_title: emp.job_title.as_deref(),
+                timezone: tz,
+                primary_branch_id: branch_id,
+                primary_dept_id: dept_id,
+            };
+
             let user_id = if let Some(&existing_uid) = ext_to_user_id.get(&emp.external_id) {
-                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_04)
-                    .bind(existing_uid)
-                    .bind(&emp.nik)
-                    .bind(emp.email.to_ascii_lowercase())
-                    .bind(&emp.full_name)
-                    .bind(&emp.job_title)
-                    .bind(tz)
-                    .bind(branch_id)
-                    .bind(dept_id)
-                    .execute(self.pool)
-                    .await?;
+                repo.update_synced_user(existing_uid, &synced_user).await?;
                 existing_uid
             } else {
-                let uid: Uuid = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_05)
-                    .bind(&emp.nik)
-                    .bind(emp.email.to_ascii_lowercase())
-                    .bind(&emp.full_name)
-                    .bind(&emp.job_title)
-                    .bind(normalized_status)
-                    .bind(tz)
-                    .bind(branch_id)
-                    .bind(dept_id)
-                    .fetch_one(self.pool)
+                let uid = repo
+                    .upsert_synced_user(&synced_user, normalized_status)
                     .await?;
 
-                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_06)
-                    .bind(uid)
-                    .bind(&emp.external_id)
-                    .execute(self.pool)
-                    .await?;
+                repo.link_nusawork_identity(uid, &emp.external_id).await?;
 
                 ext_to_user_id.insert(emp.external_id.clone(), uid);
                 uid
@@ -146,10 +137,7 @@ impl<'a> NusaworkSyncService<'a> {
                 auth_service.deactivate_user(user_id).await?;
                 employees_deactivated += 1;
             } else {
-                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_07)
-                    .bind(user_id)
-                    .execute(self.pool)
-                    .await?;
+                repo.activate_user(user_id).await?;
             }
 
             employees_synced += 1;
@@ -167,37 +155,19 @@ impl<'a> NusaworkSyncService<'a> {
                 .filter(|&mgr_id| mgr_id != employee_id);
 
             let current_active: Option<(Uuid, Uuid)> =
-                daylog_db::org::query_as(daylog_db::org::SQL_ORG_SYNC_08)
-                    .bind(employee_id)
-                    .fetch_optional(self.pool)
-                    .await?;
+                repo.current_direct_manager_link(employee_id).await?;
 
             match (current_active, new_manager_id) {
                 (Some((_, cur_mgr)), Some(new_mgr)) if cur_mgr == new_mgr => {}
                 (Some((rel_id, _)), Some(new_mgr)) => {
-                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_09)
-                        .bind(rel_id)
-                        .execute(self.pool)
-                        .await?;
-
-                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_10)
-                        .bind(employee_id)
-                        .bind(new_mgr)
-                        .execute(self.pool)
-                        .await?;
+                    repo.close_reporting_relationship(rel_id).await?;
+                    repo.open_direct_manager_link(employee_id, new_mgr).await?;
                 }
                 (Some((rel_id, _)), None) => {
-                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_11)
-                        .bind(rel_id)
-                        .execute(self.pool)
-                        .await?;
+                    repo.close_reporting_relationship(rel_id).await?;
                 }
                 (None, Some(new_mgr)) => {
-                    daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_12)
-                        .bind(employee_id)
-                        .bind(new_mgr)
-                        .execute(self.pool)
-                        .await?;
+                    repo.open_direct_manager_link(employee_id, new_mgr).await?;
                 }
                 (None, None) => {}
             }
@@ -207,13 +177,13 @@ impl<'a> NusaworkSyncService<'a> {
         let mut leaves_synced = 0i32;
         for leave in &snapshot.leaves {
             if let Some(&user_id) = ext_to_user_id.get(&leave.employee_external_id) {
-                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_13)
-                    .bind(user_id)
-                    .bind(leave.leave_date)
-                    .bind(&leave.leave_type)
-                    .bind(&leave.status)
-                    .execute(self.pool)
-                    .await?;
+                repo.upsert_leave_record(
+                    user_id,
+                    leave.leave_date,
+                    &leave.leave_type,
+                    &leave.status,
+                )
+                .await?;
                 leaves_synced += 1;
             }
         }
@@ -222,14 +192,14 @@ impl<'a> NusaworkSyncService<'a> {
         let mut presences_synced = 0i32;
         for presence in &snapshot.presences {
             if let Some(&user_id) = ext_to_user_id.get(&presence.employee_external_id) {
-                daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_14)
-                    .bind(user_id)
-                    .bind(presence.presence_date)
-                    .bind(&presence.presence_status)
-                    .bind(presence.check_in_at)
-                    .bind(presence.check_out_at)
-                    .execute(self.pool)
-                    .await?;
+                repo.upsert_presence_record(
+                    user_id,
+                    presence.presence_date,
+                    &presence.presence_status,
+                    presence.check_in_at,
+                    presence.check_out_at,
+                )
+                .await?;
                 presences_synced += 1;
             }
         }
@@ -257,18 +227,17 @@ impl<'a> OrgManagementService<'a> {
         Self { pool }
     }
 
+    fn repo(&self) -> OrgRepository {
+        OrgRepository::new(self.pool.clone())
+    }
+
     pub async fn create_team(
         &self,
         name: &str,
         slug: &str,
         description: Option<&str>,
     ) -> Result<Team, OrgSyncError> {
-        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_15)
-            .bind(name)
-            .bind(slug)
-            .bind(description)
-            .fetch_one(self.pool)
-            .await?;
+        let team = self.repo().create_team(name, slug, description).await?;
         Ok(team)
     }
 
@@ -278,20 +247,12 @@ impl<'a> OrgManagementService<'a> {
         name: &str,
         description: Option<&str>,
     ) -> Result<Team, OrgSyncError> {
-        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_16)
-            .bind(team_id)
-            .bind(name)
-            .bind(description)
-            .fetch_one(self.pool)
-            .await?;
+        let team = self.repo().update_team(team_id, name, description).await?;
         Ok(team)
     }
 
     pub async fn archive_team(&self, team_id: Uuid) -> Result<Team, OrgSyncError> {
-        let team = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_17)
-            .bind(team_id)
-            .fetch_one(self.pool)
-            .await?;
+        let team = self.repo().archive_team(team_id).await?;
         Ok(team)
     }
 
@@ -301,13 +262,10 @@ impl<'a> OrgManagementService<'a> {
         user_id: Uuid,
         team_role: &str,
     ) -> Result<TeamMembership, OrgSyncError> {
-        let membership =
-            daylog_db::org::query_as::<_, TeamMembership>(daylog_db::org::SQL_ORG_SYNC_18)
-                .bind(team_id)
-                .bind(user_id)
-                .bind(team_role)
-                .fetch_one(self.pool)
-                .await?;
+        let membership = self
+            .repo()
+            .add_team_member(team_id, user_id, team_role)
+            .await?;
         Ok(membership)
     }
 
@@ -316,19 +274,12 @@ impl<'a> OrgManagementService<'a> {
         team_id: Uuid,
         user_id: Uuid,
     ) -> Result<(), OrgSyncError> {
-        daylog_db::org::query(daylog_db::org::SQL_ORG_SYNC_19)
-            .bind(team_id)
-            .bind(user_id)
-            .execute(self.pool)
-            .await?;
+        self.repo().remove_team_member(team_id, user_id).await?;
         Ok(())
     }
 
     pub async fn list_user_teams(&self, user_id: Uuid) -> Result<Vec<Team>, OrgSyncError> {
-        let teams = daylog_db::org::query_as::<_, Team>(daylog_db::org::SQL_ORG_SYNC_20)
-            .bind(user_id)
-            .fetch_all(self.pool)
-            .await?;
+        let teams = self.repo().list_user_active_teams(user_id).await?;
         Ok(teams)
     }
 
@@ -343,14 +294,15 @@ impl<'a> OrgManagementService<'a> {
             return Err(OrgSyncError::InvalidDateRange);
         }
 
-        let rel =
-            daylog_db::org::query_as::<_, ReportingRelationship>(daylog_db::org::SQL_ORG_SYNC_21)
-                .bind(employee_id)
-                .bind(delegate_manager_id)
-                .bind(effective_from)
-                .bind(effective_to)
-                .fetch_one(self.pool)
-                .await?;
+        let rel = self
+            .repo()
+            .create_delegation(
+                employee_id,
+                delegate_manager_id,
+                effective_from,
+                effective_to,
+            )
+            .await?;
         Ok(rel)
     }
 
@@ -359,10 +311,9 @@ impl<'a> OrgManagementService<'a> {
         manager_id: Uuid,
         at: DateTime<Utc>,
     ) -> Result<Vec<Uuid>, OrgSyncError> {
-        let ids: Vec<Uuid> = daylog_db::org::query_scalar(daylog_db::org::SQL_ORG_SYNC_22)
-            .bind(manager_id)
-            .bind(at)
-            .fetch_all(self.pool)
+        let ids = self
+            .repo()
+            .active_subordinate_ids_at(manager_id, at)
             .await?;
         Ok(ids)
     }
@@ -374,12 +325,9 @@ impl<'a> OrgManagementService<'a> {
         is_workday: bool,
         label: Option<&str>,
     ) -> Result<WorkCalendarDay, OrgSyncError> {
-        let day = daylog_db::org::query_as::<_, WorkCalendarDay>(daylog_db::org::SQL_ORG_SYNC_23)
-            .bind(calendar_date)
-            .bind(is_holiday)
-            .bind(is_workday)
-            .bind(label)
-            .fetch_one(self.pool)
+        let day = self
+            .repo()
+            .upsert_work_calendar_day(calendar_date, is_holiday, is_workday, label)
             .await?;
         Ok(day)
     }
@@ -389,11 +337,7 @@ impl<'a> OrgManagementService<'a> {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<WorkCalendarDay>, OrgSyncError> {
-        let days = daylog_db::org::query_as::<_, WorkCalendarDay>(daylog_db::org::SQL_ORG_SYNC_24)
-            .bind(from)
-            .bind(to)
-            .fetch_all(self.pool)
-            .await?;
+        let days = self.repo().work_calendar_range(from, to).await?;
         Ok(days)
     }
 }

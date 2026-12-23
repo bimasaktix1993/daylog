@@ -6,8 +6,9 @@ pub(crate) use axum::{
 };
 pub(crate) use chrono_tz::Tz;
 pub(crate) use daylog_core::audit::AuditCategory;
+pub(crate) use daylog_db::org::{InstallationSettingsValues, OrgRepository};
 pub(crate) use serde_json::{json, Value};
-pub(crate) use sqlx::{PgPool, Row};
+pub(crate) use sqlx::PgPool;
 pub(crate) use uuid::Uuid;
 
 pub mod dto;
