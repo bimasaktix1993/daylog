@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO work_calendars (calendar_date, is_holiday, is_workday, label)\n            VALUES ($1, $2, $3, $4)\n            ON CONFLICT (calendar_date) DO UPDATE SET\n                is_holiday = EXCLUDED.is_holiday,\n                is_workday = EXCLUDED.is_workday,\n                label = EXCLUDED.label\n            RETURNING\n                id,\n                calendar_date AS \"calendar_date: NaiveDate\",\n                is_holiday,\n                is_workday,\n                label,\n                created_at AS \"created_at: DateTime<Utc>\",\n                updated_at AS \"updated_at: DateTime<Utc>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "calendar_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_holiday",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_workday",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "label",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Bool",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "44f2964b357e2c86cec47f0ffb8c809a3489ebbd12b82053ad9923c68cd4a0fe"
+}

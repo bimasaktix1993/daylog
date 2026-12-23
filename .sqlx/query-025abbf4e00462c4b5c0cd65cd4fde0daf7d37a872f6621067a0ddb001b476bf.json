@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT d.id, d.user_id, d.entry_date AS \"entry_date: NaiveDate\", d.content_html, d.version\n            FROM diary_entries d\n            JOIN users u ON u.id = d.user_id AND u.status = 'active'\n            WHERE d.entry_date BETWEEN $2 AND $3\n              AND d.status IN ('published', 'locked')\n              AND (\n                d.user_id = $1\n                OR d.user_id IN (\n                    SELECT employee_id\n                    FROM reporting_relationships\n                    WHERE manager_id = $1\n                      AND effective_to IS NULL\n                )\n                OR d.user_id IN (\n                    SELECT tm2.user_id\n                    FROM team_memberships tm1\n                    JOIN team_memberships tm2 ON tm1.team_id = tm2.team_id\n                    JOIN teams t ON t.id = tm1.team_id\n                    WHERE tm1.user_id = $1\n                      AND tm1.team_role IN ('lead', 'viewer')\n                      AND t.status = 'active'\n                )\n              )\n            ORDER BY d.entry_date ASC, d.user_id ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "content_html",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "version",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "025abbf4e00462c4b5c0cd65cd4fde0daf7d37a872f6621067a0ddb001b476bf"
+}

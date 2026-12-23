@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_roles (user_id, role_code, scope_type, is_active) VALUES ($1, 'viewer', 'global', FALSE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50a94c3bfd93ca1f3585fd946c1d84f36aca76e5cb18a049b02cb2520b458cad"
+}

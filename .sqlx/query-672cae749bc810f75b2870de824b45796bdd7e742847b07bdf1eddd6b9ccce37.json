@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT settings_json->'external_idp' AS \"cfg!\" FROM installation_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cfg!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "672cae749bc810f75b2870de824b45796bdd7e742847b07bdf1eddd6b9ccce37"
+}

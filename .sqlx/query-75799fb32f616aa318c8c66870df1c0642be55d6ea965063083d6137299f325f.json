@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT d.id AS entry_id, d.user_id, COALESCE(p.email_enabled, TRUE) AS \"email_enabled!\"\n            FROM diary_entries d\n            JOIN users u ON u.id = d.user_id AND u.status = 'active'\n            LEFT JOIN notification_preferences p ON p.user_id = d.user_id\n            WHERE d.entry_date = $1\n              AND d.status = 'draft'\n              AND COALESCE(p.draft_reminder_enabled, TRUE) = TRUE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "email_enabled!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "75799fb32f616aa318c8c66870df1c0642be55d6ea965063083d6137299f325f"
+}

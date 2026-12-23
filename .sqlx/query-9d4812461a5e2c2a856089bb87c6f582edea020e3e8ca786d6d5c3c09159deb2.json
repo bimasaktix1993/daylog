@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT organization_name, default_timezone, identity_mode, google_sso_enabled,\n                   google_allowed_domains, local_auth_enabled, edit_lock_hours_after_day_end,\n                   work_days, diary_retention_days, audit_log_retention_days,\n                   ai_daily_quota_per_user, settings_json\n            FROM installation_settings\n            WHERE singleton_key = TRUE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "organization_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "default_timezone",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "identity_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "google_sso_enabled",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "google_allowed_domains",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "local_auth_enabled",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "edit_lock_hours_after_day_end",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "work_days",
+        "type_info": "Int2Array"
+      },
+      {
+        "ordinal": 8,
+        "name": "diary_retention_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "audit_log_retention_days",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "ai_daily_quota_per_user",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "settings_json",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9d4812461a5e2c2a856089bb87c6f582edea020e3e8ca786d6d5c3c09159deb2"
+}

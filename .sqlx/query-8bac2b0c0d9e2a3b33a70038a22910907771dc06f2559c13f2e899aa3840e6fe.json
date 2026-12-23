@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id\n            FROM users\n            WHERE status = 'active'\n              AND (\n                  LOWER(nik) = $1\n                  OR LOWER(email) = $1\n                  OR LOWER(SPLIT_PART(email, '@', 1)) = $1\n              )\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bac2b0c0d9e2a3b33a70038a22910907771dc06f2559c13f2e899aa3840e6fe"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO comments (diary_entry_id, author_id, body) VALUES ($1, $2, 'needs gamma review')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b564f1682128cba4c6f38ebd309f99cc14f9b2a8ef46e126566143fd76b73eec"
+}

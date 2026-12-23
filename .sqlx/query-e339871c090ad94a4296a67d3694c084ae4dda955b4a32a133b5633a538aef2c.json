@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO notifications (\n                user_id, notification_type, title, body,\n                channel, email_status, dedupe_key\n            )\n            VALUES ($1, 'daily_reminder', $2, $3, 'in_app', $4, $5)\n            ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e339871c090ad94a4296a67d3694c084ae4dda955b4a32a133b5633a538aef2c"
+}

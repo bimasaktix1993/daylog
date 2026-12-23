@@ -1,0 +1,155 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE activity_items\n            SET\n                title = CASE WHEN $3 >= source_updated_at THEN COALESCE($4, title) ELSE title END,\n                description = CASE WHEN $3 >= source_updated_at THEN COALESCE($5, description) ELSE description END,\n                status = CASE WHEN $3 >= source_updated_at THEN COALESCE($6, status) ELSE status END,\n                source_url = CASE WHEN $3 >= source_updated_at THEN COALESCE($7, source_url) ELSE source_url END,\n                metadata = CASE WHEN $3 >= source_updated_at THEN COALESCE($8, metadata) ELSE metadata END,\n                source_updated_at = GREATEST(source_updated_at, $3)\n            WHERE integration_source_id = $1 AND external_id = $2\n            RETURNING\n                id, integration_source_id, external_id, user_id, team_id, branch_id,\n                activity_type, title, description,\n                activity_date AS \"activity_date: NaiveDate\",\n                activity_timestamp AS \"activity_timestamp: DateTime<Utc>\",\n                received_timestamp AS \"received_timestamp: DateTime<Utc>\",\n                source_url, status, is_hidden_by_user, user_note,\n                is_late, is_deleted,\n                source_updated_at AS \"source_updated_at: DateTime<Utc>\",\n                metadata,\n                created_at AS \"created_at: DateTime<Utc>\",\n                updated_at AS \"updated_at: DateTime<Utc>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "integration_source_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "external_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "team_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "activity_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "activity_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 10,
+        "name": "activity_timestamp: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "received_timestamp: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "source_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "is_hidden_by_user",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 15,
+        "name": "user_note",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "is_late",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 17,
+        "name": "is_deleted",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 18,
+        "name": "source_updated_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "metadata",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 20,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 21,
+        "name": "updated_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3511fa37e14748aebe2684cd1b0da7a1bd3ddaf6c2f8055561b0e3c329640726"
+}

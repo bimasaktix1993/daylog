@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO diary_entries (user_id, entry_date, status) VALUES ($1, $2, 'draft'), ($1, $3, 'published')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5761979c9da83f0e2ee30316a1e15b156a1d4ba854ddd64e72aaa7efb03100f"
+}

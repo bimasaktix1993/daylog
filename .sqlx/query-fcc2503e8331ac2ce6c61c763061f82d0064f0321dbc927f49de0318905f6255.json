@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                u.id,\n                d.status AS \"diary_status?\",\n                EXISTS(\n                    SELECT 1 FROM leave_records lr\n                    WHERE lr.user_id = u.id\n                      AND lr.leave_date = $1\n                      AND lr.status = 'approved'\n                ) AS \"is_on_leave!\",\n                COALESCE(p.daily_reminder_enabled, TRUE) AS \"daily_reminder_enabled!\",\n                COALESCE(p.email_enabled, TRUE) AS \"email_enabled!\",\n                COALESCE(p.work_start_hour, 8::SMALLINT) AS \"work_start_hour!\",\n                COALESCE(p.work_end_hour, 17::SMALLINT) AS \"work_end_hour!\",\n                COALESCE(p.timezone, 'Asia/Jakarta') AS \"timezone!\"\n            FROM users u\n            LEFT JOIN diary_entries d\n                ON d.user_id = u.id AND d.entry_date = $1\n            LEFT JOIN notification_preferences p\n                ON p.user_id = u.id\n            WHERE u.status = 'active'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "diary_status?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_on_leave!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "daily_reminder_enabled!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 4,
+        "name": "email_enabled!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "work_start_hour!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 6,
+        "name": "work_end_hour!",
+        "type_info": "Int2"
+      },
+      {
+        "ordinal": 7,
+        "name": "timezone!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fcc2503e8331ac2ce6c61c763061f82d0064f0321dbc927f49de0318905f6255"
+}

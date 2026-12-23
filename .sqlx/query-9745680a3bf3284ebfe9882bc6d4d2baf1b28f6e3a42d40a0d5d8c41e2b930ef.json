@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT batch_id\n            FROM integration_events\n            WHERE integration_source_id = $1 AND idempotency_key = $2\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "batch_id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9745680a3bf3284ebfe9882bc6d4d2baf1b28f6e3a42d40a0d5d8c41e2b930ef"
+}

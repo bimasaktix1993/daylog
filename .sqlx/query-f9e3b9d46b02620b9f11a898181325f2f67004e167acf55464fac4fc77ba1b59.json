@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_roles (user_id, role_code, scope_type) VALUES ($1, 'manager', 'global')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9e3b9d46b02620b9f11a898181325f2f67004e167acf55464fac4fc77ba1b59"
+}

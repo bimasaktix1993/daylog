@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, content_html, entry_date AS \"entry_date: NaiveDate\"\n            FROM diary_entries\n            WHERE user_id = $1 AND entry_date = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "content_html",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_date: NaiveDate",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0f7bbeccef4b6f2ef94d71794bdd85ac4ac70de8cbede063dcc74f8500fb4d4e"
+}

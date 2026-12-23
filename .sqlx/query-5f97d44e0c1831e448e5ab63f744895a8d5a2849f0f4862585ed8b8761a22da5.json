@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO users (nik, email, full_name, status)\n            VALUES ($1, $2, $3, 'active')\n            ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, status = 'active'\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f97d44e0c1831e448e5ab63f744895a8d5a2849f0f4862585ed8b8761a22da5"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO diary_embedding_chunks (\n                id, diary_entry_id, owner_id, entry_date, chunk_text, model_name, embedding_vector\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Text",
+        "Text",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "025ba1384a5eead87f24fb3216edcf80979d96a8188a855fe6ea6705686f0cce"
+}

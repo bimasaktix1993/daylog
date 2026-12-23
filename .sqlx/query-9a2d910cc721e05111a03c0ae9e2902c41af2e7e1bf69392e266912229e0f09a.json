@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE user_identities\n            SET mfa_enabled = TRUE, totp_secret = $2\n            WHERE user_id = $1 AND provider = 'local' AND is_active = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a2d910cc721e05111a03c0ae9e2902c41af2e7e1bf69392e266912229e0f09a"
+}

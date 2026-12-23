@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO user_identities (user_id, provider, provider_subject, is_active)\n            VALUES ($1, $2, $3, TRUE)\n            ON CONFLICT (provider, provider_subject) DO UPDATE SET is_active = TRUE, revoked_at = NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e8c00180b260a3e10c6b366e12a7d7cf2b746905e9fd9c029b781cd53fa4ad9"
+}

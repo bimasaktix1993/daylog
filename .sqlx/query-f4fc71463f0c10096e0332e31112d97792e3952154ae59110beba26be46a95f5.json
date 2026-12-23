@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE diary_templates\n            SET is_default = FALSE\n            WHERE org_unit_id = $1 AND id <> $2 AND is_default = TRUE AND is_active = TRUE\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f4fc71463f0c10096e0332e31112d97792e3952154ae59110beba26be46a95f5"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT tm.team_id\n            FROM team_memberships tm\n            INNER JOIN teams t ON t.id = tm.team_id\n            WHERE tm.user_id = $1 AND t.status = 'active'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "team_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "526021b281e9db2d23f2666821edf435d3e2a57b694d2a4c967d4e2dd4ba378f"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE standalone_invitations\n            SET status = 'accepted', accepted_at = NOW()\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83d720d079866d01b07d50f0bc67eea169836e15cd867cf3fbdb62c2d0ae26a0"
+}

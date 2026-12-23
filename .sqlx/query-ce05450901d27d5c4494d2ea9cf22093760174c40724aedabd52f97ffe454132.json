@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                diary_entry_id,\n                owner_id,\n                entry_date AS \"entry_date: NaiveDate\",\n                chunk_text,\n                embedding_vector AS \"embedding_vector!\"\n            FROM diary_embedding_chunks\n            WHERE owner_id = ANY($1)\n              AND embedding_vector IS NOT NULL\n            ORDER BY entry_date DESC\n            LIMIT 500\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "diary_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "entry_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "chunk_text",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "embedding_vector!",
+        "type_info": "Float8Array"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ce05450901d27d5c4494d2ea9cf22093760174c40724aedabd52f97ffe454132"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE integration_events\n            SET payload_status = $2, retry_count = retry_count + 1\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b8233463afd536bb6ba4eb56a16f3dc1ba7f306bcf76ac4b799737b1ff8a5ed"
+}

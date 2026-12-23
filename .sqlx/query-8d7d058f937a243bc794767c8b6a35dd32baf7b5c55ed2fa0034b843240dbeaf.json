@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT content_html FROM diary_entries WHERE id = $1 AND status IN ('published', 'locked')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content_html",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8d7d058f937a243bc794767c8b6a35dd32baf7b5c55ed2fa0034b843240dbeaf"
+}

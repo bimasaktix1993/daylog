@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO leave_records (user_id, leave_date, leave_type) VALUES ($1, $2, 'annual')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d92a0ba75aecbb26ad1b8a0a7f3d8efe71a552b7f711e72c958c44fa47bae8a1"
+}

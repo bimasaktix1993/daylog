@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, nik, primary_branch_id, primary_dept_id\n            FROM users\n            WHERE nik = $1 AND status = 'active'\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "nik",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "primary_branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "primary_dept_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "81617f1fe0e676235f5b6e0e312606c77262c2d5320eb45458008b6a67065931"
+}

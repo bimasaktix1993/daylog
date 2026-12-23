@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO diary_entries (user_id, entry_date, content_html, status) VALUES ($1, $2, '<p>hi</p>', 'published') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8d8ca44513b5a329f0c22ee04a6e1de27f840ce1faa99154002fa5fac294ddcc"
+}

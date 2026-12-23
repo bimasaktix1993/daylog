@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT calendar_date AS \"calendar_date: NaiveDate\", is_holiday, is_workday\n            FROM work_calendars\n            WHERE calendar_date BETWEEN $1 AND $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calendar_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_holiday",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_workday",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4cbf3c0267c27ba60ee86d3d6fad99520d5733dc42a95710789e7dc2c552b738"
+}

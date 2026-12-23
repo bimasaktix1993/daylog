@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT activity_date AS \"activity_date!: NaiveDate\"\n            FROM activity_items\n            WHERE user_id = $1\n              AND activity_date BETWEEN $2 AND $3\n              AND is_deleted = FALSE\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "activity_date!: NaiveDate",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "457e8c71a32e40feb2fcfc1da9fced1f3756bc44ae3db3d043e197da1d26df7c"
+}

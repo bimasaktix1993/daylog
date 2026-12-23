@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT presence_date AS \"presence_date!: NaiveDate\"\n            FROM presence_records\n            WHERE user_id = $1\n              AND presence_date BETWEEN $2 AND $3\n              AND presence_status = 'unknown'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "presence_date!: NaiveDate",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6c698ea4e53eace2713ff2020125d8c9cfcc648c920ff462b67d5f33a9a5a0e5"
+}

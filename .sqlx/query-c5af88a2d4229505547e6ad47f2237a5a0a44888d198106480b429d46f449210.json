@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT de.id, de.user_id, u.full_name, de.entry_date AS \"entry_date: NaiveDate\", de.content_html\n            FROM diary_entries de\n            JOIN users u ON u.id = de.user_id\n            WHERE de.entry_date >= $1\n              AND de.entry_date <= $2\n              AND (\n                  de.user_id = $3\n                  OR (\n                      de.status IN ('published', 'locked')\n                      AND (\n                          $4\n                          OR u.primary_branch_id = ANY($5)\n                          OR u.primary_dept_id = ANY($6)\n                          OR EXISTS (\n                              SELECT 1 FROM team_memberships tm\n                              WHERE tm.user_id = u.id\n                                AND tm.team_id = ANY($7)\n                          )\n                          OR (\n                              $8 AND EXISTS (\n                                  SELECT 1 FROM reporting_relationships rl\n                                  WHERE rl.employee_id = u.id\n                                    AND rl.manager_id = $3\n                                    AND (rl.effective_to IS NULL OR rl.effective_to > NOW())\n                              )\n                          )\n                      )\n                  )\n              )\n            ORDER BY de.entry_date ASC, de.id ASC\n            LIMIT $9\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "full_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "entry_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "content_html",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Date",
+        "Uuid",
+        "Bool",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c5af88a2d4229505547e6ad47f2237a5a0a44888d198106480b429d46f449210"
+}

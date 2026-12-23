@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, full_name, branch_id, department_id, supervisor_id\n            FROM standalone_invitations\n            WHERE LOWER(email) = $1\n              AND status = 'pending'\n              AND expires_at > NOW()\n            ORDER BY created_at DESC\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "full_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "department_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "supervisor_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5faea2c1e9ca6024d2daafe41d84510b0d6277ac71392d59f264746158bff68b"
+}

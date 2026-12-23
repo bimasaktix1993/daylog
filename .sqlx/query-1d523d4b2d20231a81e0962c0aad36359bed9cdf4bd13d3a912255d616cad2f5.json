@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notification_preferences (user_id, draft_reminder_enabled, email_enabled) VALUES ($1, FALSE, FALSE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d523d4b2d20231a81e0962c0aad36359bed9cdf4bd13d3a912255d616cad2f5"
+}

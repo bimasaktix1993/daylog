@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO integration_sources (slug, name) VALUES ('gitlab', 'GitLab') RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4dc46e987d190279a0a06a4dff0ddc9de542d938b74bcf60e3bc3fc78bdae7fe"
+}

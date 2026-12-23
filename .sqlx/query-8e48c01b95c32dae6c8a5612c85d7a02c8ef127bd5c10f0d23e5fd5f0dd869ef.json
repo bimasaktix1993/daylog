@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO tags (diary_entry_id, author_id, tag_name)\n            VALUES ($1, $2, $3)\n            ON CONFLICT (diary_entry_id, tag_name) DO UPDATE SET tag_name = EXCLUDED.tag_name\n            RETURNING\n                id,\n                diary_entry_id,\n                author_id,\n                tag_name,\n                created_at AS \"created_at: DateTime<Utc>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "diary_entry_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "author_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "tag_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8e48c01b95c32dae6c8a5612c85d7a02c8ef127bd5c10f0d23e5fd5f0dd869ef"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO integration_events\n                (batch_id, integration_source_id, idempotency_key, event_type, payload, payload_status)\n            VALUES ($1, $2, $3, 'activity_batch', $4, 'processed')\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df853d7c9c3a4f4d4e8791892da8b9a1d0ca64bbb4a109f12f10e334bea51485"
+}

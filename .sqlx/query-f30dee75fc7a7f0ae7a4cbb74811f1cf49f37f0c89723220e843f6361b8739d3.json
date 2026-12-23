@@ -1,0 +1,162 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO activity_items (\n                integration_source_id, external_id, user_id, team_id, branch_id,\n                activity_type, title, description, activity_date, activity_timestamp,\n                received_timestamp, source_url, status, is_late, is_deleted,\n                source_updated_at, metadata\n            )\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, FALSE, $14, $15)\n            ON CONFLICT (integration_source_id, external_id) DO UPDATE SET\n                user_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.user_id ELSE activity_items.user_id END,\n                team_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.team_id ELSE activity_items.team_id END,\n                branch_id = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.branch_id ELSE activity_items.branch_id END,\n                activity_type = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.activity_type ELSE activity_items.activity_type END,\n                title = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.title ELSE activity_items.title END,\n                description = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.description ELSE activity_items.description END,\n                source_url = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.source_url ELSE activity_items.source_url END,\n                status = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.status ELSE activity_items.status END,\n                metadata = CASE WHEN EXCLUDED.source_updated_at >= activity_items.source_updated_at THEN EXCLUDED.metadata ELSE activity_items.metadata END,\n                source_updated_at = GREATEST(activity_items.source_updated_at, EXCLUDED.source_updated_at),\n                is_late = activity_items.is_late OR EXCLUDED.is_late\n            RETURNING\n                id, integration_source_id, external_id, user_id, team_id, branch_id,\n                activity_type, title, description,\n                activity_date AS \"activity_date: NaiveDate\",\n                activity_timestamp AS \"activity_timestamp: DateTime<Utc>\",\n                received_timestamp AS \"received_timestamp: DateTime<Utc>\",\n                source_url, status, is_hidden_by_user, user_note,\n                is_late, is_deleted,\n                source_updated_at AS \"source_updated_at: DateTime<Utc>\",\n                metadata,\n                created_at AS \"created_at: DateTime<Utc>\",\n                updated_at AS \"updated_at: DateTime<Utc>\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "integration_source_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "external_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "team_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "activity_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "activity_date: NaiveDate",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 10,
+        "name": "activity_timestamp: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "received_timestamp: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "source_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 13,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "is_hidden_by_user",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 15,
+        "name": "user_note",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "is_late",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 17,
+        "name": "is_deleted",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 18,
+        "name": "source_updated_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "metadata",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 20,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 21,
+        "name": "updated_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Bool",
+        "Timestamptz",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f30dee75fc7a7f0ae7a4cbb74811f1cf49f37f0c89723220e843f6361b8739d3"
+}

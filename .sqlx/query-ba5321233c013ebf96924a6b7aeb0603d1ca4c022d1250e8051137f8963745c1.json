@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO user_roles (user_id, role_code, scope_type, scope_target_id, is_active)\n            VALUES ($1, $2, $3, $4, $5)\n            ON CONFLICT (user_id, role_code, scope_type, scope_target_id) DO UPDATE SET\n                is_active = EXCLUDED.is_active,\n                revoked_at = CASE WHEN EXCLUDED.is_active THEN NULL ELSE NOW() END\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba5321233c013ebf96924a6b7aeb0603d1ca4c022d1250e8051137f8963745c1"
+}

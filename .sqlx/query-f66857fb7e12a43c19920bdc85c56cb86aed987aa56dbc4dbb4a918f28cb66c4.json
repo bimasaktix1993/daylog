@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO presence_records (\n                user_id,\n                presence_date,\n                presence_status,\n                check_in_at,\n                check_out_at\n            )\n            VALUES ($1, $2, $3, $4, $5)\n            ON CONFLICT (user_id, presence_date) DO UPDATE SET\n                presence_status = EXCLUDED.presence_status,\n                check_in_at = EXCLUDED.check_in_at,\n                check_out_at = EXCLUDED.check_out_at\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f66857fb7e12a43c19920bdc85c56cb86aed987aa56dbc4dbb4a918f28cb66c4"
+}

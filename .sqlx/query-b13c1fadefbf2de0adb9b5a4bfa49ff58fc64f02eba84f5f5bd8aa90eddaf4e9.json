@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, user_id, notification_type, title, body, reference_type, reference_id,\n                   channel, email_status, is_read,\n                   read_at AS \"read_at?: DateTime<Utc>\",\n                   created_at AS \"created_at: DateTime<Utc>\"\n            FROM notifications\n            WHERE user_id = $1\n            ORDER BY created_at DESC\n            LIMIT 100\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "notification_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "reference_type",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "reference_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "channel",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "email_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "is_read",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "read_at?: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at: DateTime<Utc>",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "b13c1fadefbf2de0adb9b5a4bfa49ff58fc64f02eba84f5f5bd8aa90eddaf4e9"
+}

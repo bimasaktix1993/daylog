@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT DISTINCT u.id AS \"id!\", u.full_name AS \"full_name!\"\n            FROM users u\n            WHERE u.status = 'active'\n              AND (\n                u.id IN (\n                    SELECT employee_id\n                    FROM reporting_relationships\n                    WHERE manager_id = $1\n                      AND effective_to IS NULL\n                )\n                OR u.id IN (\n                    SELECT tm2.user_id\n                    FROM team_memberships tm1\n                    JOIN team_memberships tm2 ON tm1.team_id = tm2.team_id\n                    JOIN teams t ON t.id = tm1.team_id\n                    WHERE tm1.user_id = $1\n                      AND tm1.team_role IN ('lead', 'viewer')\n                      AND t.status = 'active'\n                )\n              )\n            ORDER BY u.full_name ASC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "full_name!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b91b38fa3041394473e96d2d69d5a21ed7e881b8c8ca8585ebde6c8a1cb15ca2"
+}

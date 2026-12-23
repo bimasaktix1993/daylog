@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO reporting_relationships (\n                employee_id,\n                manager_id,\n                relationship_type,\n                source,\n                effective_from\n            )\n            VALUES ($1, $2, 'direct', 'nusawork', NOW())\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ca5f5f326d94d221558e494fb8b29b0e812d236a086ccedadbfc5a917a921a9"
+}

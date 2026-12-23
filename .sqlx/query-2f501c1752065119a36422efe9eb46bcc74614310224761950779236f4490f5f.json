@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO installation_settings (organization_name, settings_json) VALUES ('Daylog Test', '{}'::jsonb)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2f501c1752065119a36422efe9eb46bcc74614310224761950779236f4490f5f"
+}

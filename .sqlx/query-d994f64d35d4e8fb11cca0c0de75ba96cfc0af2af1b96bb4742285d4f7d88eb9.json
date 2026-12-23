@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO leave_records (user_id, leave_date, leave_type, status, source)\n            VALUES ($1, $2, $3, $4, 'nusawork')\n            ON CONFLICT (user_id, leave_date, leave_type) DO UPDATE SET\n                status = EXCLUDED.status\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d994f64d35d4e8fb11cca0c0de75ba96cfc0af2af1b96bb4742285d4f7d88eb9"
+}
