@@ -21,7 +21,10 @@ async fn comparator_repository_reads_subject_and_matrix_inputs(pool: PgPool) {
     let alice = insert_user(&pool, "CMP-001", "Alice").await;
     let bob = insert_user(&pool, "CMP-002", "Bob").await;
 
-    assert_eq!(repo.user_status(alice).await.unwrap().as_deref(), Some("active"));
+    assert_eq!(
+        repo.user_status(alice).await.unwrap().as_deref(),
+        Some("active")
+    );
     assert_eq!(repo.user_status(Uuid::new_v4()).await.unwrap(), None);
     assert!(repo.active_roles(alice).await.unwrap().is_empty());
     assert!(repo.active_team_ids(alice).await.unwrap().is_empty());
@@ -39,5 +42,9 @@ async fn comparator_repository_reads_subject_and_matrix_inputs(pool: PgPool) {
     assert!(repo.diary_cells(from, to).await.unwrap().is_empty());
     assert!(repo.approved_leaves(from, to).await.unwrap().is_empty());
     assert!(repo.activity_counts(from, to).await.unwrap().is_empty());
-    assert!(repo.team_branch_activities(from, to).await.unwrap().is_empty());
+    assert!(repo
+        .team_branch_activities(from, to)
+        .await
+        .unwrap()
+        .is_empty());
 }
